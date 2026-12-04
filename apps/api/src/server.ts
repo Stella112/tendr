@@ -161,10 +161,13 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   // ---- S3: operator payment request ----
   app.post("/api/requests", async (req: any) => {
     const { signer, body } = await auth("request-payment", req);
-    const e = engine();
     const requestId = keccak256(toHex(`${body.mandateId}:${signer}:${body.nonce}`));
     const invoice = body.invoiceNumber ? { number: String(body.invoiceNumber), amount: BigInt(body.invoiceAmount ?? body.amount) } : undefined;
-    const r = e.request({ requestId, mandateId: String(body.mandateId), payee: addr(body.payee, "payee"), amount: BigInt(body.amount), requestedBy: signer as Address, invoice });
+    return submitRequest(requestId, String(body.mandateId), addr(body.payee, "payee"), BigInt(body.amount), signer as Address, invoice);
+  });
+  async function submitRequest(requestId: Hex, mandateId: string, payee: Address, amount: bigint, requestedBy: Address, invoice?: { number: string; amount: bigint }) {
+    const e = engine();
+    const r = e.request({ requestId, mandateId, payee, amount, requestedBy, invoice });
     saveRequest(db, r);
     const m = e.mandates.get(r.mandateId);
     const label = (m?.payees.get(lc(r.payee)) ?? r.payee) + (r.invoice ? ` (invoice ${r.invoice.number})` : "");
@@ -172,7 +175,7 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     if (r.state === "PendingApproval" && m) await alert(db, m.owner, "PendingApproval", requestId, `Approval needed: ${fmt(r.amount)} ${sym(m.token)} to ${label}.${r.reason ? ` ${r.reason[0].toUpperCase()}${r.reason.slice(1)}.` : ""} Reply /approve ${requestId.slice(0, 10)} or open the dashboard.`);
     if (r.state === "Approved" && m) return settle(requestId);
     return r2j(r);
-  });
+  }
 
   // ---- Protected money: named reserves and unreleased project stages ----
   const reservesOf = (owner: string, token: string): Reserve[] => (db.prepare("SELECT name, amount, mandate_id FROM reserves WHERE owner = ? AND token = ? ORDER BY rowid").all(lc(owner), lc(token)) as any[])
@@ -362,6 +365,31 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       .run(id, signer, name, String(body.unit ?? "pcs").slice(0, 20), units(body.restockAt ?? 0, "restock level"), body.sellPrice ? money(body.sellPrice, "selling price") : null);
     return { id };
   });
+  // Automatic restock order: the owner signs a standing order per item (supplier on a shop mandate's allowlist,
+  // quantity, agreed unit price). When stock reaches the restock level, tendr submits that order as an owner
+  // request through the same engine: caps, approval threshold, unusual-amount check and reserves all still apply.
+  app.post("/api/items/:id/auto-order", async (req: any) => {
+    const { signer, body } = await auth("item-auto-order", req);
+    const it = db.prepare("SELECT * FROM items WHERE id = ?").get(String(req.params.id)) as any;
+    if (!it || it.owner !== signer) throw new HttpError(404, "item not found");
+    if (body.off) { db.prepare("UPDATE items SET order_mandate = NULL, order_payee = NULL, order_qty = NULL, order_unit_cost = NULL WHERE id = ?").run(it.id); return { ok: true, auto: false }; }
+    const m = db.prepare("SELECT id, owner, token FROM mandates WHERE id = ?").get(String(body.mandateId)) as any;
+    if (!m || m.owner !== signer) throw new HttpError(400, "choose one of your own payment mandates");
+    const payee = lc(addr(body.payee, "supplier"));
+    if (!db.prepare("SELECT 1 FROM payees WHERE mandate_id = ? AND address = ?").get(m.id, payee)) throw new HttpError(400, "the supplier must be on that mandate's approved list");
+    const qty = units(body.qty, "order quantity"); if (qty === 0) throw new HttpError(400, "order quantity must be more than 0");
+    const cost = money(body.unitCost, "price per unit"); if (BigInt(cost) === 0n) throw new HttpError(400, "price per unit must be above 0");
+    db.prepare("UPDATE items SET order_mandate = ?, order_payee = ?, order_qty = ?, order_unit_cost = ? WHERE id = ?").run(m.id, payee, qty, cost, it.id);
+    return { ok: true, auto: true, orderTotal: (BigInt(cost) * BigInt(qty)).toString() };
+  });
+  async function autoOrder(it: any, moveId: number) {
+    const total = BigInt(it.order_unit_cost) * BigInt(it.order_qty);
+    const po = `PO-${it.id}-${moveId}`;
+    const r = await submitRequest(keccak256(toHex(`restock:${it.id}:${moveId}`)), it.order_mandate, it.order_payee as Address, total, it.owner as Address, { number: po, amount: total });
+    await alert(db, it.owner, "RestockOrder", it.id, `Automatic restock order ${po}: ${it.order_qty} ${it.unit} of ${it.name} for ${fmt(total.toString())} cNGN. Result: ${r.state}${r.reason ? ` (${r.reason})` : ""}.`, (r as any).txHash);
+    return r;
+  }
+
   app.post("/api/stock", async (req: any) => {
     const { signer, body } = await auth("stock-move", req);
     const it = db.prepare("SELECT * FROM items WHERE id = ?").get(String(body.itemId)) as any; if (!it) throw new HttpError(404, "item not found");
@@ -377,20 +405,21 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       price = body.price != null && body.price !== "" ? money(body.price, "price") : it.sell_price; if (!price || BigInt(price) === 0n) throw new HttpError(400, "set a price above 0");
     } else if (kind === "count") qty = qty - level; // store the correction
     else throw new HttpError(400, "kind must be in, sale or count");
-    db.prepare("INSERT INTO stock_moves (item_id, owner, kind, qty, unit_cost, supplier, price, by, at) VALUES (?,?,?,?,?,?,?,?,?)").run(it.id, it.owner, kind, qty, unitCost, supplier, price, signer, now);
+    const moveId = Number(db.prepare("INSERT INTO stock_moves (item_id, owner, kind, qty, unit_cost, supplier, price, by, at) VALUES (?,?,?,?,?,?,?,?,?)").run(it.id, it.owner, kind, qty, unitCost, supplier, price, signer, now).lastInsertRowid);
     const after = level + (kind === "sale" ? -qty : qty);
     if (kind === "count" && qty !== 0) await alert(db, it.owner, "StockCountDiffers", it.id, `${it.name}: counted ${after} ${it.unit}, records said ${level}. Difference ${qty > 0 ? "+" : ""}${qty}.`);
     if (after <= it.restock_at && !it.warned) {
       const best = supplierPrices(movesOf(it.owner), it.id)[0];
       await alert(db, it.owner, "Restock", it.id, `Restock ${it.name}: ${after} ${it.unit} left (your level is ${it.restock_at}).${best ? ` Cheapest recent supplier: ${best.supplier} at ${fmt(best.unitCost.toString())} cNGN each.` : ""}`);
       db.prepare("UPDATE items SET warned = 1 WHERE id = ?").run(it.id);
+      if (it.order_mandate) { const o = await autoOrder(it, moveId); return { ok: true, onHand: after, order: { state: o.state, reason: o.reason, txHash: (o as any).txHash } }; }
     } else if (after > it.restock_at && it.warned) db.prepare("UPDATE items SET warned = 0 WHERE id = ?").run(it.id);
     return { ok: true, onHand: after };
   });
   app.get("/api/owner/:wallet/stock", async (req: any) => {
     const w = lc(addr(req.params.wallet, "wallet")); const period = ["day", "week", "month"].includes(req.query.period) ? req.query.period : "week";
     const now = Math.floor(Date.now() / 1000); const from = periodStart(period, now); const moves = movesOf(w);
-    const items = (db.prepare("SELECT id, name, unit, restock_at, sell_price FROM items WHERE owner = ? ORDER BY rowid").all(w) as any[]).map((it) => {
+    const items = (db.prepare("SELECT id, name, unit, restock_at, sell_price, order_mandate, order_payee, order_qty, order_unit_cost FROM items WHERE owner = ? ORDER BY rowid").all(w) as any[]).map((it) => {
       const level = onHand(moves, it.id);
       return { ...it, onHand: level, low: level <= it.restock_at, suppliers: supplierPrices(moves, it.id).map((p) => ({ supplier: p.supplier, unitCost: p.unitCost.toString(), at: p.at })) };
     });

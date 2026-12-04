@@ -41,7 +41,8 @@ export function openDb(path: string) {
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `);
   // Columns added after launch: add them to an existing database, ignore if already there.
-  for (const sql of ["ALTER TABLE requests ADD COLUMN invoice_number TEXT", "ALTER TABLE requests ADD COLUMN invoice_amount TEXT", "ALTER TABLE mandates ADD COLUMN require_invoice INTEGER NOT NULL DEFAULT 0"])
+  for (const sql of ["ALTER TABLE requests ADD COLUMN invoice_number TEXT", "ALTER TABLE requests ADD COLUMN invoice_amount TEXT", "ALTER TABLE mandates ADD COLUMN require_invoice INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE items ADD COLUMN order_mandate TEXT", "ALTER TABLE items ADD COLUMN order_payee TEXT", "ALTER TABLE items ADD COLUMN order_qty INTEGER", "ALTER TABLE items ADD COLUMN order_unit_cost TEXT"])
     try { db.exec(sql); } catch { /* already added */ }
   return db;
 }

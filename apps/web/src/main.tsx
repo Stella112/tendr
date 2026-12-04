@@ -327,7 +327,9 @@ function StockPage({ owner }: { owner: string }) {
   return <>{d && <div className="card"><h1>Stock</h1>
       {!d.items.length && <p className="mut">No items yet.</p>}
       {d.items.map((i: any) => <div key={i.id} className="card"><div className="row"><b>{i.name}</b><span className="pill">{i.onHand} {i.unit}{i.low ? " · restock" : ""}</span></div>
-        {i.suppliers.map((s: any, k: number) => <div key={s.supplier} className="row"><span className="mut">{k === 0 && i.suppliers.length > 1 ? "Cheapest: " : ""}{s.supplier}</span><span>{fmt(s.unitCost)} cNGN each</span></div>)}</div>)}
+        {i.suppliers.map((s: any, k: number) => <div key={s.supplier} className="row"><span className="mut">{k === 0 && i.suppliers.length > 1 ? "Cheapest: " : ""}{s.supplier}</span><span>{fmt(s.unitCost)} cNGN each</span></div>)}
+        {i.order_mandate ? <p className="mut">Automatic order: {i.order_qty} {i.unit} at {fmt(i.order_unit_cost)} cNGN each when stock reaches {i.restock_at}.</p> : null}
+        {isOwner && <AutoOrder item={i} owner={owner} done={reload} />}</div>)}
       <h2>Sales against takings</h2>
       <label>Period</label><select value={period} onChange={(e) => setPeriod(e.target.value)}><option value="day">Today</option><option value="week">This week</option><option value="month">This month</option></select>
       <div className="row"><span>Sales recorded by staff</span><b>{fmt(d.recordedSales)} cNGN</b></div>
@@ -342,7 +344,7 @@ function StockPage({ owner }: { owner: string }) {
       {m.kind === "sale" && <Field label={`Price per unit (cNGN)${item?.sell_price ? `, usual ${fmt(item.sell_price)}` : ""}`} value={m.price} set={(v) => setM({ ...m, price: v })} type="number" />}
       <button disabled={a.busy || !m.itemId || m.qty === ""} onClick={() => a.run(async () => { const r = await api("/api/stock", await sign("stock-move", { itemId: m.itemId, kind: m.kind, qty: Number(m.qty),
         ...(m.kind === "in" ? { supplier: m.supplier, unitCost: parse6(m.cost).toString() } : {}), ...(m.kind === "sale" && m.price ? { price: parse6(m.price).toString() } : {}) })); reload(); return r; })}>{a.busy ? "Saving…" : "Save"}</button>
-      {a.res && <Ok>Saved. {a.res.onHand} left.</Ok>}<Err m={a.err} /></div>}
+      {a.res && <Ok>Saved. {a.res.onHand} left.{a.res.order ? ` Automatic restock order: ${a.res.order.state}${a.res.order.reason ? ` (${a.res.order.reason})` : ""}.` : ""}</Ok>}<Err m={a.err} /></div>}
     {isOwner && <div className="card"><h1>Add an item</h1>
       <Field label="Name" value={ni.name} set={(v) => setNi({ ...ni, name: v })} ph="Rice 50kg" />
       <Field label="Unit" value={ni.unit} set={(v) => setNi({ ...ni, unit: v })} ph="bags" />
@@ -351,6 +353,22 @@ function StockPage({ owner }: { owner: string }) {
       <button className="secondary" disabled={b.busy || !ni.name} onClick={() => b.run(async () => { const r = await api("/api/items", await ownerSigned("create-item", { name: ni.name, unit: ni.unit, restockAt: Number(ni.restock) || 0, sellPrice: ni.price ? parse6(ni.price).toString() : undefined })); reload(); return r; })}>Add item</button>
       <p className="mut">Staff page: <code>{location.origin}/#/stock/{owner}</code></p><Err m={b.err} /></div>}
     <Err m={err} /></>;
+}
+
+function AutoOrder({ item, owner, done }: { item: any; owner: string; done: () => void }) {
+  const [open, setOpen] = useState(false); const { d } = useLoad(async () => open ? api(`/api/owner/${owner}`) : null, [open]);
+  const [f, setF] = useState({ mandateId: item.order_mandate ?? "", payee: item.order_payee ?? "", qty: item.order_qty ? String(item.order_qty) : "", cost: item.order_unit_cost ? fmt(item.order_unit_cost) : "" });
+  const a = useAction<any>(); const m = d?.mandates.find((x: any) => x.id === f.mandateId);
+  if (!open) return <button className="secondary" onClick={() => setOpen(true)}>{item.order_mandate ? "Change automatic order" : "Order automatically when low"}</button>;
+  const send = (b: any) => a.run(async () => { const r = await api(`/api/items/${item.id}/auto-order`, await ownerSigned("item-auto-order", b)); done(); return r; });
+  return <div className="card"><p className="mut">When stock reaches {item.restock_at}, tendr pays this order to your supplier from the chosen mandate. Its caps, approval threshold and protected money still apply. Record the stock when it arrives.</p>
+    <label>Pay from</label><select value={f.mandateId} onChange={(e) => setF({ ...f, mandateId: e.target.value, payee: "" })}><option value="">Choose…</option>{d?.mandates.map((x: any) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+    <label>Supplier</label><select value={f.payee} onChange={(e) => setF({ ...f, payee: e.target.value })}><option value="">Choose…</option>{m?.payees.map((p: any) => <option key={p.address} value={p.address}>{p.label}</option>)}</select>
+    <Field label={`How many ${item.unit} to order`} value={f.qty} set={(v) => setF({ ...f, qty: v })} type="number" />
+    <Field label="Agreed price per unit (cNGN)" value={f.cost} set={(v) => setF({ ...f, cost: v })} type="number" />
+    <button disabled={a.busy || !f.mandateId || !f.payee || !f.qty || !f.cost} onClick={() => send({ mandateId: f.mandateId, payee: f.payee, qty: Number(f.qty), unitCost: parse6(f.cost).toString() })}>{a.busy ? "Saving…" : "Save automatic order"}</button>
+    {item.order_mandate && <button className="secondary" disabled={a.busy} onClick={() => send({ off: true })}>Turn off</button>}
+    {a.res && <Ok>{a.res.auto ? `Saved. Each order: ${fmt(a.res.orderTotal)} cNGN.` : "Turned off."}</Ok>}<Err m={a.err} /></div>;
 }
 
 function ReservesPage() {

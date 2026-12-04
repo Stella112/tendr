@@ -207,4 +207,23 @@ describe("api", () => {
     expect(v.items[0]).toMatchObject({ onHand: 2, low: true, suppliers: [{ supplier: "Ade", unitCost: "50000000" }] });
     expect(v).toMatchObject({ recordedSales: "120000000", takings: "0", difference: "-120000000" });
   });
+  it("automatic restock order: owner's standing order is paid through the engine when stock hits the level, once per dip", async () => {
+    const { app, calls, db } = setup();
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { c1Id: "1", operator: operator.address, mode: "shop", approvalThreshold: "120000000", payees: [{ address: garage, label: "Ade Wholesale" }] }) });
+    const { id } = (await app.inject({ method: "POST", url: "/api/items", payload: await sg(owner, "create-item", { name: "Rice", unit: "bags", restockAt: 2, sellPrice: "60000000" }) })).json();
+    expect((await app.inject({ method: "POST", url: `/api/items/${id}/auto-order`, payload: await sg(owner, "item-auto-order", { mandateId: "m_1", payee: "0x000000000000000000000000000000000000dEaD", qty: 2, unitCost: "50000000" }) })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: `/api/items/${id}/auto-order`, payload: await sg(operator, "item-auto-order", { mandateId: "m_1", payee: garage, qty: 2, unitCost: "50000000" }) })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/items/${id}/auto-order`, payload: await sg(owner, "item-auto-order", { mandateId: "m_1", payee: garage, qty: 2, unitCost: "50000000" }) })).json().orderTotal).toBe("100000000");
+    const move = async (b: any) => (await app.inject({ method: "POST", url: "/api/stock", payload: await sg(operator, "stock-move", { itemId: id, ...b }) })).json();
+    await move({ kind: "in", qty: 5, unitCost: "50000000", supplier: "Ade Wholesale" });
+    expect((await move({ kind: "sale", qty: 2 })).order).toBeUndefined();
+    const hit = await move({ kind: "sale", qty: 1 });
+    expect(hit.order).toMatchObject({ state: "Paid" });
+    expect(calls).toEqual(["pay"]);
+    expect((await move({ kind: "sale", qty: 1 })).order).toBeUndefined(); // once per dip
+    const q = db.prepare("SELECT invoice_number, amount FROM requests").get() as any;
+    expect(q).toMatchObject({ amount: "100000000" });
+    expect(q.invoice_number).toMatch(/^POIT/);
+  });
 });

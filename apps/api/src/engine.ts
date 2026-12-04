@@ -69,7 +69,8 @@ export class Engine {
     this.log("Requested", p.requestId, `${p.amount} to ${p.payee}`);
     const block = (reason: string) => { r.state = "Blocked"; r.reason = reason; this.log("Blocked", p.requestId, reason); return r; };
     if (!m) return block("unknown mandate");
-    if (p.requestedBy.toLowerCase() !== m.operator.toLowerCase()) return block("not the operator");
+    // The owner may also request (standing orders such as automatic restocking are owner-signed).
+    if (![m.operator.toLowerCase(), m.owner.toLowerCase()].includes(p.requestedBy.toLowerCase())) return block("not the operator");
     if (this.now() >= m.expiry) return block("mandate expired");
     if (m.sessionRevoked) return block("agent key revoked");
     if (this.now() >= m.sessionExpiry) return block("agent key expired");
