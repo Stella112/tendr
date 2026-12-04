@@ -18,3 +18,4 @@
 - Still to do: Telegram bot (waiting for a token), a real phone run, screenshots.
 - Telegram bot (apps/api/src/bot.ts): /start <code>, /status, /hold, /resume, /approve, /help; 6 offline tests (30 API tests pass). Not run against Telegram yet: no token.
 - Local browser check at phone size (375x812) with a throwaway, unfunded key, no transactions: owner setup shows the backup key, the dashboard reads mainnet balances, a signed call returned a Telegram link code, an empty project form shows "Contractor: not a valid wallet address", an unknown pay link shows "pay link not found". No console errors. Not yet tested: anything that signs a transaction, MiniPay, a real phone.
+- Deployed: https://tendr.38-49-209-149.sslip.io (pm2 + Caddy on hbar-vps). /api/health over HTTPS returned 200 with C1 v2, chain 42220 and our code; the owner setup page loads at phone size with no console errors.
