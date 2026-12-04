@@ -102,8 +102,11 @@ Each of these was added after the three modes and is covered by tests (`docs/PRO
 - **Shop credit and refunds:** per-staff credit limits, a repay link for each credit, and refunds only against a payment tendr confirmed onchain, back to the same payer, approved and paid by the owner.
 - **Protected money:** named reserves (for example restocking or emergency) and unreleased project stages. The agent can't pay from either, and the server checks the wallet balance onchain before every agent payment.
 - **Stock:** items, stock in with supplier prices, sales, counts, restock alerts, and recorded sales against takings confirmed onchain.
+- **Automatic restock orders:** the owner signs a standing order per item (supplier, quantity, agreed price). When stock reaches the restock level, tendr pays it through the normal engine, so caps, approvals and protected money still apply.
+- **Voice requests:** the operator speaks a request ("pay Mama Bisi Garage 15,000 for invoice 42"). The phone turns speech into text, and fixed rules fill in the form, with no AI model. Where the phone can't do speech, they type the same sentence.
+- **Converting surplus to USDT:** the owner converts surplus cNGN (never protected money or unreleased stages) back to USDT through Textile FX, in one tagged transaction. Textile quotes this direction live, but **no swap in this direction has been mined yet** (`docs/VERIFIED.md` V15).
 
-Not built: voice notes, converting surplus back to USDT (the cNGN to USDT Textile direction is unverified), automatic restock orders, WhatsApp beyond receipt links, bank-alert checking (tendr can't see bank transfers or cash), Agent Vault.
+Not built: transcribing recorded audio files (for example forwarded WhatsApp voice notes), WhatsApp beyond receipt links, bank-alert checking (tendr can't see bank transfers or cash), Agent Vault.
 
 ## Threat model
 
