@@ -18,3 +18,8 @@ Every counted transaction, with its purpose and decoded tag. None yet: no counte
 | 0x1b246b1c19de81f095462c30a3174a1aa25fe0b28220977fe5ac6a1763f80fe3 | 2026-12-04 | agent pays 100 cNGN via C1 under session | test owner 0xeE74 | altana,celo_a31db52de193 |
 | 0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3 | 2026-12-04 | over-cap pay mined and reverted onchain (proof) | test owner 0xeE74 | n/a |
 | 0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f | 2026-12-04 | revoke agent session | test owner 0xeE74 | (relayed) |
+| 0x0dd7e73b5c10310318a7afa92cae9cc96065f527aff579404264c756e6c09cf6 | 2026-12-04 | Phase 2 setup: approve C1 v2, M1 project, M2/M3 mandates (test) | test owner 0xeE74 | altana,celo_a31db52de193 |
+| 0x4c47329726725d0bf09586f14c760c36cb183924c289ef77b4b688208b87fe9f | 2026-12-04 | M1 stage 1 release 300 cNGN (test contractor) | test owner 0xeE74 | altana,celo_a31db52de193 |
+| 0xdcecc726d42d5966fb0cd5fa9d0ca945bd77db1a5a1f74b40aeb0fe4ce49d2e8 | 2026-12-04 | M1 stage 2 release 400 cNGN (test contractor) | test owner 0xeE74 | altana,celo_a31db52de193 |
+| 0xfcbacb4704db746f480fcfa38c453c1e9227daeb958176b30b60004c5f21186e | 2026-12-04 | M2 repair payment 100 cNGN (test garage) | test owner 0xeE74 | altana,celo_a31db52de193 |
+| 0x98065b8fd107cbee05e11ca95af0474f7a78a3880d5db06a2d715f1af1c94a4a | 2026-12-04 | M3 supplier payment 60 cNGN (test supplier) | test owner 0xeE74 | altana,celo_a31db52de193 |

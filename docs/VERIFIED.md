@@ -141,3 +141,12 @@ Test owner `0xeE74ba886b522bC62415476B9A9B3363C925ef9A` (generated, key in .env)
 - Same over-cap call sent directly from the wallet EOA with fixed gas, **mined and reverted onchain**: `0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3` (status reverted).
 - Revoke: `0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f`; next session pay refused ("Key hash … is unknown").
 - Relay error codes for C1 reverts come back as `unknown` with the raw selector; the engine must decode C1 selectors itself.
+
+## Phase 2 mainnet run (2026-12-04) — TEST addresses (D22) — log: docs/evidence-phase2.log
+- C1 v2 (stages): `0x103fe41ce2f630dccd1703a2e8b9d0878db9bf78`, deploy `0xdf7daad248dc3ed24e3ac9ea403a6ae23a961c69803174b490cc79d5be99504d`.
+- Setup batch (approve 1000 cNGN, project 1, mandates 1-2): `0x0dd7e73b5c10310318a7afa92cae9cc96065f527aff579404264c756e6c09cf6` (tagged).
+- Session (pay + releaseStage only): `0xd3ee68da1df008919b10866d9222eaae18f9a5d7ebe842ffcb475650d9f4ac2c`.
+- M1 stage 1 (300 cNGN, verifier EIP-712 signature, engine checked first): `0x4c47329726725d0bf09586f14c760c36cb183924c289ef77b4b688208b87fe9f`; stage 2 (400 cNGN): `0xdcecc726d42d5966fb0cd5fa9d0ca945bd77db1a5a1f74b40aeb0fe4ce49d2e8`. Both tagged; contractor +300/+400 cNGN. Engine's viem typed-data digest matches C1's OZ EIP712 digest (C1 accepted the signatures).
+- M2 approved garage 100 cNGN: `0xfcbacb4704db746f480fcfa38c453c1e9227daeb958176b30b60004c5f21186e` (tagged). Unapproved garage: engine Blocked; bypassing the engine, C1 refused `PayeeNotAllowed` (0xa0a30653).
+- M3 supplier 60 cNGN: `0x98065b8fd107cbee05e11ca95af0474f7a78a3880d5db06a2d715f1af1c94a4a` (tagged). 101 cNGN: engine Blocked (over per-payment cap). 90 cNGN: PendingApproval.
+- Relay fees observed: ~0.1–0.3 CELO per action on Celo.
