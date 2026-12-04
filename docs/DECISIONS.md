@@ -12,3 +12,4 @@
 | D8 | 2026-12-04 | Maris supplies the build wallet. The key goes into `.env` by Maris, never pasted in chat. Scripts print only the derived address. | CLAUDE.md §3.C.12. | yes |
 | D9 | 2026-12-04 | Attribution code `celo_a31db52de193` stored in `.env` as `ATTRIBUTION_CODE`. It is public (it appears onchain), so it is also recorded in VERIFIED.md. | Issued by the event page. | yes |
 | D10 | 2026-12-04 | Maris approved in chat: Textile swap of exactly 1.00 USDT, plus about USD 0.10 per transaction in gas and Altana relay fees. Planned build wallet funding: 0.5 CELO + 2.00 USDT. | CLAUDE.md §3.C.11 needs written approval above USD 1. | n/a |
+| D11 | 2026-12-04 | Maris approved in chat: pay the Altana Celo KeyStore registration fee (~10.07 CELO) for one test owner wallet 0xeE74ba886b522bC62415476B9A9B3363C925ef9A. | Needed to finish V5/V7. | no (fee spent) |
