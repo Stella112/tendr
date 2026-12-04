@@ -106,3 +106,10 @@ export async function executeSwap(q: Awaited<ReturnType<typeof quoteUsdtToCngn>>
   await api("/api/textile/submit", { rfqId: q.rfqId, claimToken: q.claimToken, txHash: tx }).catch(() => null);
   return tx;
 }
+
+/** Owner pays an approved refund from the Altana wallet, back to the original payer. */
+export async function payRefund(f: { id: string; payer: Address; amount: string; token: Address }) {
+  const tx = await exec([{ to: f.token, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [f.payer, BigInt(f.amount)] }) }]);
+  await api(`/api/refunds/${f.id}/paid`, await ownerSigned("refund-paid", { txHash: tx }));
+  return tx;
+}

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
 import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAccount, ownerKey, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
-import { createMandate, createProject, executeSwap, grantAgent, quoteUsdtToCngn, revokeAgent } from "./owner";
+import { createMandate, createProject, executeSwap, grantAgent, payRefund, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/"; // replaced with the repo issues URL once the public repo exists
 
@@ -77,6 +77,7 @@ function Dashboard() {
     <nav><a className="btn" href="#/new/project">New project</a><a className="btn" href="#/new/vehicle">Vehicle</a><a className="btn" href="#/new/shop">Shop</a></nav>
     <nav><a className="btn secondary" href="#/fund">Fund: USDT → cNGN</a><a className="btn secondary" href="#/new/paylink">New pay link</a></nav>
     <nav><a className="btn secondary" href="#/new/agreement">Hire-purchase / rental</a><a className="btn secondary" href="#/report">Money in and out</a></nav>
+    <nav><a className="btn secondary" href="#/shop">Shop credit and refunds</a></nav>
     <div className="card">
       <h2>Agent key</h2>
       {s && !s.revoked ? <p>Active until {new Date(s.expiry * 1000).toLocaleString()}</p> : <p className="mut">{s?.revoked ? "Revoked." : "Not granted yet."} The agent can only call tendr's payment contract, never move tokens directly.</p>}
@@ -101,6 +102,7 @@ function Dashboard() {
       <div className="mut">{l.expected_amount ? `${fmt(l.expected_amount)} expected ` : ""}{l.every ? `every ${l.every}` : ""}</div><code>{location.origin}/#/pay/{l.id}</code></div>)}
     {!!d?.o.requests.filter((r: any) => r.state === "PendingApproval").length && <div className="card"><h2>Waiting for you</h2>
       {d.o.requests.filter((r: any) => r.state === "PendingApproval").map((r: any) => <Approve key={r.request_id} r={r} done={reload} />)}</div>}
+    {d && (d.o.creditPolicies.length || d.o.credits.length || d.o.refunds.length || d.o.mandates.some((m: any) => m.mode === "shop")) ? <ShopControls o={d.o} reload={reload} /> : null}
     <div className="card"><h2>Activity</h2>{d?.o.events.map((e: any, i: number) => <div key={i} className="row"><span>{e.detail}</span><Tx h={e.tx_hash} /></div>)}{d && !d.o.events.length && <p className="mut">Nothing yet.</p>}</div>
     <button className="secondary" onClick={() => { if (confirm("Remove the owner key from this browser? Make sure you have the backup.")) { forgetOwnerKey(); setHas(false); } }}>Remove key from this browser</button>
   </>;
@@ -262,6 +264,57 @@ function ReportPage() {
     <Err m={err} /></div>;
 }
 
+
+function ShopControls({ o, reload }: { o: any; reload: () => void }) {
+  const [f, setF] = useState({ staff: "", total: "", per: "" }); const p = useAction<any>(); const x = useAction<any>();
+  const pendingCredits = o.credits.filter((c: any) => c.state === "PendingApproval");
+  const openCredits = o.credits.filter((c: any) => c.state === "Approved" && !c.settled);
+  const pendingRefunds = o.refunds.filter((r: any) => r.state === "PendingApproval");
+  return <div className="card"><h2>Shop: credit and refunds</h2>
+    {o.creditPolicies.map((c: any) => <div key={c.staff} className="row"><span>Staff {short(c.staff)}</span><span>{fmt(c.total_cap)} total · {fmt(c.per_customer_cap)} per customer</span></div>)}
+    <Field label="Staff wallet allowed to sell on credit" value={f.staff} set={(v) => setF({ ...f, staff: v })} ph="0x…" />
+    <Field label="Total credit limit (cNGN)" value={f.total} set={(v) => setF({ ...f, total: v })} type="number" />
+    <Field label="Limit per customer (cNGN)" value={f.per} set={(v) => setF({ ...f, per: v })} type="number" />
+    <button className="secondary" disabled={p.busy} onClick={() => p.run(async () => { const r = await api("/api/credit-policy", await ownerSigned("credit-policy", { staff: asAddr(f.staff, "Staff"), totalCap: parse6(f.total).toString(), perCustomerCap: parse6(f.per).toString() })); reload(); return r; })}>Save credit limits</button>
+    <Err m={p.err} />
+    <p className="mut">Staff page: <code>{location.origin}/#/staff/{o.wallet ?? ownerAccount()?.address}</code></p>
+    {!!pendingCredits.length && <h2>Credit sales waiting for you</h2>}
+    {pendingCredits.map((c: any) => <div key={c.id} className="row"><span>{fmt(c.amount)} {c.symbol} to {c.customer} ({c.reason})</span><span>
+      <button style={{ width: "auto", padding: "6px 10px", marginTop: 0 }} onClick={() => x.run(async () => { const r = await api(`/api/credits/${c.id}/decide`, await ownerSigned("decide-credit", { approve: true })); reload(); return r; })}>Approve</button>{" "}
+      <button className="secondary" style={{ width: "auto", padding: "6px 10px", marginTop: 0 }} onClick={() => x.run(async () => { const r = await api(`/api/credits/${c.id}/decide`, await ownerSigned("decide-credit", { approve: false })); reload(); return r; })}>Reject</button></span></div>)}
+    {!!openCredits.length && <h2>Customers who owe you</h2>}
+    {openCredits.map((c: any) => <div key={c.id} className="row"><span>{c.customer}: {fmt(c.outstanding)} {c.symbol} of {fmt(c.amount)}{c.due * 1000 < Date.now() ? " · overdue" : ""}</span><a href={`#/pay/${c.paylink_id}`}>repay link</a></div>)}
+    {!!pendingRefunds.length && <h2>Refunds waiting for you</h2>}
+    {pendingRefunds.map((r: any) => <div key={r.id} className="row"><span>{fmt(r.amount)} back to {short(r.payer)}: {r.reason}</span><span>
+      <button style={{ width: "auto", padding: "6px 10px", marginTop: 0 }} disabled={x.busy} onClick={() => x.run(async () => { const t = await payRefund(r); reload(); return t; })}>{x.busy ? "…" : "Pay refund"}</button>{" "}
+      <button className="secondary" style={{ width: "auto", padding: "6px 10px", marginTop: 0 }} onClick={() => x.run(async () => { const t = await api(`/api/refunds/${r.id}/reject`, await ownerSigned("reject-refund", {})); reload(); return t; })}>Reject</button></span></div>)}
+    <Err m={x.err} /></div>;
+}
+
+function ShopPage() {
+  const acct = ownerAccount();
+  const { d, err, reload } = useLoad(async () => acct ? api(`/api/owner/${acct.address}`) : null, []);
+  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/">Home</a></p></div>;
+  return <>{d && <ShopControls o={d} reload={reload} />}<Err m={err} /></>;
+}
+
+function StaffPage({ owner }: { owner: string }) {
+  const [c, setC] = useState({ customer: "", amount: "", days: "7" }); const [r, setR] = useState({ receipt: "", amount: "", reason: "" });
+  const a = useAction<any>(); const b = useAction<any>();
+  return <><div className="card"><h1>Sell on credit</h1><p className="mut">For staff the owner named. Over your limits, the owner must approve. The customer repays through their own link, straight to the owner.</p>
+    <Field label="Customer name" value={c.customer} set={(v) => setC({ ...c, customer: v })} ph="Mama Nkechi" />
+    <Field label="Amount (cNGN)" value={c.amount} set={(v) => setC({ ...c, amount: v })} type="number" />
+    <Field label="Days to repay" value={c.days} set={(v) => setC({ ...c, days: v })} type="number" />
+    <button disabled={a.busy} onClick={() => a.run(async () => api("/api/credits", await phoneSigned("record-credit", { owner, customer: c.customer, amount: parse6(c.amount).toString(), dueDays: Number(c.days) || 7 })))}>{a.busy ? "Sending…" : "Record credit sale"}</button>
+    {a.res && <Ok>{a.res.state === "Approved" ? "Recorded." : `Sent to the owner: ${a.res.reason}.`} Customer's repay link: <code>{location.origin}/#/pay/{a.res.paylink_id}</code></Ok>}<Err m={a.err} /></div>
+    <div className="card"><h1>Ask for a refund</h1><p className="mut">Only for a payment made through tendr. The refund goes back to the same wallet, never more than was paid. The owner approves and pays it.</p>
+    <Field label="Receipt number (from the receipt link)" value={r.receipt} set={(v) => setR({ ...r, receipt: v })} ph="a1b2c3d4" />
+    <Field label="Amount (cNGN)" value={r.amount} set={(v) => setR({ ...r, amount: v })} type="number" />
+    <Field label="Reason" value={r.reason} set={(v) => setR({ ...r, reason: v })} ph="Item returned" />
+    <button className="secondary" disabled={b.busy} onClick={() => b.run(async () => api("/api/refunds", await phoneSigned("request-refund", { receiptId: r.receipt.trim(), amount: parse6(r.amount).toString(), reason: r.reason })))}>{b.busy ? "Sending…" : "Request refund"}</button>
+    {b.res && <Ok>Sent to the owner for approval.</Ok>}<Err m={b.err} /></div></>;
+}
+
 // ---------------- Phone wallet pages ----------------
 function Operator({ id }: { id: string }) {
   const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
@@ -336,6 +389,8 @@ function App() {
   else if (p0 === "new" && p1 === "agreement") page = <NewAgreement />;
   else if (p0 === "a") page = <AgreementView id={p1} />;
   else if (p0 === "report") page = <ReportPage />;
+  else if (p0 === "staff") page = <StaffPage owner={p1} />;
+  else if (p0 === "shop") page = <ShopPage />;
   else if (p0 === "fund") page = <Fund />;
   else if (p0 === "mandate") page = <MandateView id={p1} />;
   else if (p0 === "project") page = <ProjectView id={p1} />;

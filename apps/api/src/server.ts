@@ -17,6 +17,7 @@ import { confirmPayment, nextDue } from "./paylinks";
 import { STAGE_TYPES } from "./engine";
 import { progress, termsText, type Agreement } from "./agreements";
 import { ledgerEntries, periodStart, summarise, reportText } from "./ledger";
+import { checkCredit, checkRefund } from "./credit";
 
 const fmt = (v: bigint | string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") || "0"}`.replace(/\.0$/, ""); };
 const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN" : t.toLowerCase() === TOKENS.USDT.toLowerCase() ? "USDT" : "tokens";
@@ -116,6 +117,9 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       projects: db.prepare("SELECT * FROM projects WHERE owner = ?").all(w).map((p: any) => ({ ...p, stages: db.prepare("SELECT idx, amount, state, tx_hash FROM stages WHERE project_id = ? ORDER BY idx").all(p.id) })),
       paylinks: db.prepare("SELECT * FROM paylinks WHERE owner = ?").all(w),
       agreements: (db.prepare("SELECT id FROM agreements WHERE owner = ?").all(w) as any[]).map((a) => agreementView(a.id)),
+      creditPolicies: db.prepare("SELECT * FROM credit_policies WHERE owner = ?").all(w),
+      credits: (db.prepare("SELECT id FROM credits WHERE owner = ? ORDER BY created_at DESC LIMIT 100").all(w) as any[]).map((c) => creditView(c.id)),
+      refunds: db.prepare("SELECT * FROM refunds WHERE owner = ? ORDER BY created_at DESC LIMIT 100").all(w),
       session: db.prepare("SELECT key_address, expiry, revoked FROM sessions WHERE wallet = ?").get(w) ?? null,
       requests: db.prepare("SELECT r.* FROM requests r JOIN mandates m ON m.id = r.mandate_id WHERE m.owner = ? ORDER BY at DESC LIMIT 50").all(w),
       events: db.prepare("SELECT at, kind, ref, detail, tx_hash FROM events WHERE owner = ? ORDER BY id DESC LIMIT 50").all(w),
@@ -276,6 +280,92 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       entries: r.entries.slice(0, 200).map((e) => ({ ...e, amount: s(e.amount), symbol: sym(e.token) })) };
   });
 
+
+  // ---- Credit sales and refunds (shop) ----
+  const repaidOn = (paylinkId: string) => (db.prepare("SELECT amount FROM receipts WHERE paylink_id = ?").all(paylinkId) as any[]).reduce((s, r) => s + BigInt(r.amount), 0n);
+  function creditView(id: string) {
+    const c = db.prepare("SELECT * FROM credits WHERE id = ?").get(id) as any; if (!c) throw new HttpError(404, "credit not found");
+    const repaid = repaidOn(c.paylink_id); const amount = BigInt(c.amount);
+    return { ...c, symbol: sym(c.token), repaid: repaid.toString(), outstanding: (amount > repaid ? amount - repaid : 0n).toString(), settled: repaid >= amount };
+  }
+  const isStaffOf = (owner: string, who: string) => !!db.prepare("SELECT 1 FROM credit_policies WHERE owner = ? AND staff = ?").get(owner, who)
+    || !!db.prepare("SELECT 1 FROM mandates WHERE owner = ? AND operator = ? AND mode = 'shop'").get(owner, who);
+  app.post("/api/credit-policy", async (req: any) => {
+    const { signer, body } = await auth("credit-policy", req);
+    const staff = lc(addr(body.staff, "staff")); const total = BigInt(body.totalCap ?? -1); const per = BigInt(body.perCustomerCap ?? -1);
+    if (total < 0n || per < 0n || per > total) throw new HttpError(400, "limits must be 0 or more, and the per-customer limit no more than the total");
+    db.prepare("INSERT INTO credit_policies (owner, staff, total_cap, per_customer_cap) VALUES (?,?,?,?) ON CONFLICT(owner, staff) DO UPDATE SET total_cap=excluded.total_cap, per_customer_cap=excluded.per_customer_cap")
+      .run(signer, staff, total.toString(), per.toString());
+    await alert(db, signer, "CreditPolicy", staff, `Credit limits for staff ${staff.slice(0, 6)}…: ${fmt(total)} in total, ${fmt(per)} per customer.`);
+    return { ok: true };
+  });
+  app.post("/api/credits", async (req: any) => {
+    const { signer, body } = await auth("record-credit", req);
+    const owner = lc(addr(body.owner, "owner"));
+    if (!isStaffOf(owner, signer)) throw new HttpError(403, "only staff the owner named can record credit sales");
+    const amount = BigInt(body.amount ?? 0); const customer = String(body.customer ?? "").trim().slice(0, 60);
+    const pol = db.prepare("SELECT * FROM credit_policies WHERE owner = ? AND staff = ?").get(owner, signer) as any;
+    const open = (db.prepare("SELECT id FROM credits WHERE owner = ? AND state IN ('Approved', 'PendingApproval')").all(owner) as any[]).map((c) => creditView(c.id))
+      .filter((c) => !c.settled).map((c) => ({ customer: c.customer, amount: BigInt(c.amount), repaid: BigInt(c.repaid) }));
+    const r = checkCredit(pol ? { totalCap: BigInt(pol.total_cap), perCustomerCap: BigInt(pol.per_customer_cap) } : null, open, customer, amount);
+    if (r.state === "Blocked") throw new HttpError(400, r.reason!);
+    const token = lc(body.token === "USDT" ? TOKENS.USDT : TOKENS.cNGN); const now = Math.floor(Date.now() / 1000);
+    const id = randomBytes(6).toString("base64url"); const plId = randomBytes(6).toString("base64url");
+    const due = now + Math.max(1, Math.min(90, Number(body.dueDays ?? 7) | 0)) * 86400;
+    db.prepare("INSERT INTO paylinks (id, owner, label, token, expected_amount, every, next_due, created_at) VALUES (?,?,?,?,?,?,?,?)").run(plId, owner, `Credit: ${customer}`, token, amount.toString(), null, null, now);
+    db.prepare("INSERT INTO credits (id, owner, staff, customer, amount, token, paylink_id, due, state, reason, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)").run(id, owner, signer, customer, amount.toString(), token, plId, due, r.state, r.reason ?? null, now);
+    await alert(db, owner, r.state === "Approved" ? "CreditRecorded" : "CreditPendingApproval", id, r.state === "Approved"
+      ? `Credit sale recorded: ${fmt(amount)} ${sym(token)} to ${customer}, due ${new Date(due * 1000).toISOString().slice(0, 10)}.`
+      : `Credit sale needs your approval: ${fmt(amount)} ${sym(token)} to ${customer}. ${r.reason}.`);
+    return creditView(id);
+  });
+  app.get("/api/credits/:id", async (req: any) => creditView(req.params.id));
+  app.post("/api/credits/:id/decide", async (req: any) => {
+    const { signer, body } = await auth("decide-credit", req);
+    const c = creditView(req.params.id); if (c.owner !== signer) throw new HttpError(403, "only the owner decides");
+    if (c.state !== "PendingApproval") throw new HttpError(409, `credit is ${c.state}`);
+    const state = body.approve ? "Approved" : "Rejected";
+    db.prepare("UPDATE credits SET state = ? WHERE id = ?").run(state, c.id);
+    await alert(db, signer, `Credit${state}`, c.id, `Credit sale to ${c.customer} ${state.toLowerCase()}.`);
+    return creditView(c.id);
+  });
+  app.post("/api/refunds", async (req: any) => {
+    const { signer, body } = await auth("request-refund", req);
+    const rc = db.prepare("SELECT r.*, p.owner FROM receipts r JOIN paylinks p ON p.id = r.paylink_id WHERE r.id = ?").get(String(body.receiptId ?? "")) as any;
+    if (rc && rc.owner !== signer && !isStaffOf(rc.owner, signer)) throw new HttpError(403, "only the owner or their staff can request a refund");
+    const done = rc ? (db.prepare("SELECT amount FROM refunds WHERE receipt_id = ? AND state IN ('PendingApproval', 'Paid')").all(rc.id) as any[]).reduce((s, x) => s + BigInt(x.amount), 0n) : 0n;
+    const amount = BigInt(body.amount ?? 0);
+    const ok = checkRefund(rc ? { amount: BigInt(rc.amount) } : null, done, amount); if (!ok.ok) throw new HttpError(400, ok.reason);
+    const reason = String(body.reason ?? "").trim().slice(0, 120); if (!reason) throw new HttpError(400, "a reason is required");
+    const id = randomBytes(6).toString("base64url");
+    db.prepare("INSERT INTO refunds (id, owner, receipt_id, payer, amount, token, reason, requested_by, state, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(id, rc.owner, rc.id, rc.payer, amount.toString(), rc.token, reason, signer, "PendingApproval", Math.floor(Date.now() / 1000));
+    await alert(db, rc.owner, "RefundRequested", id, `Refund requested: ${fmt(amount)} ${sym(rc.token)} back to ${rc.payer.slice(0, 6)}… for receipt ${rc.id}. Reason: ${reason}. Approve and pay it from the dashboard.`);
+    return { id, state: "PendingApproval" };
+  });
+  app.post("/api/refunds/:id/reject", async (req: any) => {
+    const { signer } = await auth("reject-refund", req);
+    const f = db.prepare("SELECT * FROM refunds WHERE id = ?").get(req.params.id) as any; if (!f || f.owner !== signer) throw new HttpError(403, "only the owner decides");
+    if (f.state !== "PendingApproval") throw new HttpError(409, `refund is ${f.state}`);
+    db.prepare("UPDATE refunds SET state = 'Rejected' WHERE id = ?").run(f.id);
+    await alert(db, signer, "RefundRejected", f.id, `Refund of ${fmt(f.amount)} ${sym(f.token)} rejected.`);
+    return { id: f.id, state: "Rejected" };
+  });
+  app.post("/api/refunds/:id/paid", async (req: any) => {
+    const { signer, body } = await auth("refund-paid", req);
+    const f = db.prepare("SELECT * FROM refunds WHERE id = ?").get(req.params.id) as any; if (!f || f.owner !== signer) throw new HttpError(403, "only the owner pays refunds");
+    if (f.state !== "PendingApproval") throw new HttpError(409, `refund is ${f.state}`);
+    const txHash = body.txHash as Hex; if (!/^0x[0-9a-fA-F]{64}$/.test(txHash ?? "")) throw new HttpError(400, "bad transaction hash");
+    if (db.prepare("SELECT 1 FROM refunds WHERE tx_hash = ?").get(lc(txHash))) throw new HttpError(409, "that transaction is already used for a refund");
+    const c = await confirmPayment(pc as never, { txHash, owner: f.payer, token: f.token, code: opts.code });
+    if (!c.ok) throw new HttpError(409, c.reason);
+    if (lc(c.payer) !== f.owner) throw new HttpError(409, "the refund must come from the owner's wallet");
+    if (c.amount < BigInt(f.amount)) throw new HttpError(409, "the transaction pays less than the refund");
+    db.prepare("UPDATE refunds SET state = 'Paid', tx_hash = ? WHERE id = ?").run(lc(txHash), f.id);
+    await alert(db, signer, "RefundPaid", f.id, `Refund paid: ${fmt(f.amount)} ${sym(f.token)} back to ${f.payer.slice(0, 6)}….`, txHash);
+    return { id: f.id, state: "Paid", txHash };
+  });
+
   // ---- Asset agreements: hire-purchase, rent-to-own, rental (paid through a pay link) ----
   const PERIOD: Record<string, number> = { day: 86400, week: 604800 };
   function agreementRow(id: string) { const a = db.prepare("SELECT * FROM agreements WHERE id = ?").get(id) as any; if (!a) throw new HttpError(404, "agreement not found"); return a; }
@@ -361,6 +451,12 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
 
 /** Periodic checks: missed expected payments, keys expiring within 48 h. */
 export async function tick(db: Db, now = Math.floor(Date.now() / 1000)) {
+  // Credit sales past their due date and not fully repaid: alert the owner once.
+  for (const c of db.prepare("SELECT * FROM credits WHERE state = 'Approved' AND due < ? AND overdue_alerted = 0").all(now) as any[]) {
+    const repaid = (db.prepare("SELECT amount FROM receipts WHERE paylink_id = ?").all(c.paylink_id) as any[]).reduce((s, r) => s + BigInt(r.amount), 0n);
+    db.prepare("UPDATE credits SET overdue_alerted = 1 WHERE id = ?").run(c.id);
+    if (repaid < BigInt(c.amount)) await alert(db, c.owner, "CreditOverdue", c.id, `Credit overdue: ${c.customer} still owes ${fmt(BigInt(c.amount) - repaid)} ${sym(c.token)}.`);
+  }
   // Daily report to each Telegram-linked owner, once per UTC day, for the previous day, only if there was activity.
   const today = periodStart("day", now);
   for (const u of db.prepare("SELECT wallet FROM users WHERE telegram_chat_id IS NOT NULL").all() as any[]) {

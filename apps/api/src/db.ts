@@ -29,6 +29,11 @@ export function openDb(path: string) {
       token TEXT NOT NULL, total TEXT, instalment TEXT NOT NULL, every TEXT NOT NULL, start INTEGER NOT NULL, grace INTEGER NOT NULL, breaks INTEGER NOT NULL DEFAULT 0,
       maintenance TEXT NOT NULL, terms_hash TEXT NOT NULL, operator_sig TEXT, confirmed_at INTEGER, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS reports_sent (wallet TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (wallet, day));
+    CREATE TABLE IF NOT EXISTS credit_policies (owner TEXT NOT NULL, staff TEXT NOT NULL, total_cap TEXT NOT NULL, per_customer_cap TEXT NOT NULL, PRIMARY KEY (owner, staff));
+    CREATE TABLE IF NOT EXISTS credits (id TEXT PRIMARY KEY, owner TEXT NOT NULL, staff TEXT NOT NULL, customer TEXT NOT NULL, amount TEXT NOT NULL, token TEXT NOT NULL,
+      paylink_id TEXT NOT NULL, due INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT, overdue_alerted INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS refunds (id TEXT PRIMARY KEY, owner TEXT NOT NULL, receipt_id TEXT NOT NULL, payer TEXT NOT NULL, amount TEXT NOT NULL, token TEXT NOT NULL,
+      reason TEXT NOT NULL, requested_by TEXT NOT NULL, state TEXT NOT NULL, tx_hash TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `);
   // Columns added after launch: add them to an existing database, ignore if already there.

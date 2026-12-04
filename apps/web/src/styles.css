@@ -21,3 +21,5 @@ button:disabled { opacity: .5; }
 code { word-break: break-all; font-size: 13px; }
 a { color: var(--g2); }
 nav { display:flex; gap:8px; flex-wrap:wrap; } nav a { flex:1; min-width: 30%; }
+.row > * { min-width: 0; overflow-wrap: anywhere; }
+.card, main { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }

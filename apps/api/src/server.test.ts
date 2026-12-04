@@ -124,4 +124,37 @@ describe("api", () => {
     expect(await req({ amount: "18000000", invoiceNumber: "inv 42", invoiceAmount: "18000000" }, "4")).toMatchObject({ state: "Blocked", reason: "duplicate invoice: INV42 from this payee was already paid" });
     expect(calls).toEqual(["pay"]);
   });
+  it("credit sales: only named staff record them; over a limit waits for the owner; owner decides", async () => {
+    const { app, db } = setup();
+    const post = async (url: string, who: typeof owner, action: string, body: any) => app.inject({ method: "POST", url, payload: await signed(who, action, body) });
+    const W = owner.address;
+    expect((await post("/api/credits", operator, "record-credit", { owner: W, customer: "Mama Nkechi", amount: "5000000" })).statusCode).toBe(403);
+    expect((await post("/api/credit-policy", owner, "credit-policy", { staff: operator.address, totalCap: "10000000", perCustomerCap: "6000000" })).statusCode).toBe(200);
+    const a = (await post("/api/credits", operator, "record-credit", { owner: W, customer: "Mama Nkechi", amount: "5000000", dueDays: 7 })).json();
+    expect(a).toMatchObject({ state: "Approved", outstanding: "5000000", settled: false });
+    const pl = (await app.inject({ method: "GET", url: `/api/paylinks/${a.paylink_id}` })).json();
+    expect(pl).toMatchObject({ label: "Credit: Mama Nkechi", expected_amount: "5000000" });
+    const b = (await post("/api/credits", operator, "record-credit", { owner: W, customer: "mama nkechi", amount: "2000000" })).json();
+    expect(b).toMatchObject({ state: "PendingApproval", reason: "over this customer's credit limit" });
+    expect((await post(`/api/credits/${b.id}/decide`, operator, "decide-credit", { approve: true })).statusCode).toBe(403);
+    expect((await post(`/api/credits/${b.id}/decide`, owner, "decide-credit", { approve: false })).json().state).toBe("Rejected");
+    // repayment through the credit's pay link reduces the balance
+    db.prepare("INSERT INTO receipts (id, paylink_id, tx_hash, payer, amount, token, block_time) VALUES ('rp', ?, '0x77', '0x1111111111111111111111111111111111111111', '5000000', ?, 1)").run(a.paylink_id, a.token);
+    expect((await app.inject({ method: "GET", url: `/api/credits/${a.id}` })).json()).toMatchObject({ outstanding: "0", settled: true });
+  });
+  it("refunds: only against a confirmed payment, not above it, only owner or staff, owner rejects", async () => {
+    const { app, db } = setup();
+    const post = async (url: string, who: typeof owner, action: string, body: any) => app.inject({ method: "POST", url, payload: await signed(who, action, body) });
+    const W = owner.address.toLowerCase(); const T = "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f";
+    db.prepare("INSERT INTO paylinks (id, owner, label, token, created_at) VALUES ('pl', ?, 'Takings', ?, 0)").run(W, T);
+    db.prepare("INSERT INTO receipts (id, paylink_id, tx_hash, payer, amount, token, block_time) VALUES ('rc', 'pl', '0x88', '0x2222222222222222222222222222222222222222', '3000000', ?, 1)").run(T);
+    expect((await post("/api/refunds", operator, "request-refund", { receiptId: "rc", amount: "1000000", reason: "wrong size" })).statusCode).toBe(403);
+    expect((await post("/api/refunds", owner, "request-refund", { receiptId: "nope", amount: "1", reason: "x" })).json().error).toBe("refunds are only for payments tendr confirmed");
+    expect((await post("/api/refunds", owner, "request-refund", { receiptId: "rc", amount: "3000001", reason: "x" })).json().error).toBe("refund would be more than the original payment");
+    const f = (await post("/api/refunds", owner, "request-refund", { receiptId: "rc", amount: "2000000", reason: "returned item" })).json();
+    expect(f.state).toBe("PendingApproval");
+    expect((await post("/api/refunds", owner, "request-refund", { receiptId: "rc", amount: "1000001", reason: "again" })).json().error).toBe("refund would be more than the original payment");
+    expect((await post(`/api/refunds/${f.id}/reject`, operator, "reject-refund", {})).statusCode).toBe(403);
+    expect((await post(`/api/refunds/${f.id}/reject`, owner, "reject-refund", {})).json().state).toBe("Rejected");
+  });
 });
