@@ -197,6 +197,7 @@ describe("api", () => {
     expect((await move(privateKeyToAccount(generatePrivateKey()), { kind: "in", qty: 5, unitCost: "50000000", supplier: "Ade" })).statusCode).toBe(403);
     expect((await move(operator, { kind: "in", qty: 5, unitCost: "50000000", supplier: "Ade" })).json().onHand).toBe(5);
     expect((await move(operator, { kind: "sale", qty: 9 })).statusCode).toBe(400);
+    expect((await move(operator, { kind: "sale", qty: 1, price: "0" })).statusCode).toBe(400);
     expect((await move(operator, { kind: "sale", qty: 2 })).json().onHand).toBe(3);
     expect((await move(operator, { kind: "count", qty: 2 })).json().onHand).toBe(2);
     const kinds = (db.prepare("SELECT kind FROM events").all() as any[]).map((e) => e.kind);

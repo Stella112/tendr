@@ -168,3 +168,9 @@ Sources: @altananetwork/sdk 1.2.0 `dist/internal/signer.d.ts` and `dist/createPa
 - Package: `npm view @anthropic-ai/sdk` (2026-12-04) returned version 1.17.0, maintainers on anthropic.com addresses, last modified 2026-12-03. Pinned at 1.17.0 in apps/api.
 - Request shape taken from the bundled official Claude API skill (TypeScript README and tool-use.md): base64 `image` content block, `output_config.format` for structured JSON, model id `claude-opus-5-5`.
 - Live call: not yet made. No ANTHROPIC_API_KEY is in .env. Until Maris adds one, the feature is off (`/api/features` returns `invoicePhoto: false`) and only the tests with a fake reader have run. Status: UNVERIFIED end to end.
+
+## V4 (continued). Self Agent ID registration attempts (2026-12-04)
+- `@selfxyz/agent-sdk` 0.3.1 (`npm view`: BUSL-1.1, maintainers on self.xyz addresses, modified 2026-11-30). Script: `scripts/v4-self-register.ts`, linked mode, mainnet, human address = build wallet 0xDeB7…598f, no disclosures requested.
+- Attempt 1: session created (QR served), then the script died on a network timeout to the Self API while polling. `getAgentsForHuman` afterwards: 0 agents.
+- Attempt 2: polling made retry-safe; Maris scanned and the Self app declined the request several times. The cause is not known (not reported to us). Stopped at Maris's request. No agent registered, no key stored.
+- Status: OPEN. Self track not entered until a registration succeeds.

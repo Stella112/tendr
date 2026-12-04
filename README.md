@@ -59,7 +59,7 @@ Every call to an outside service was checked against official docs first. Source
 | | Local stablecoin reaches a recipient | cNGN stage releases to the contractor: [`0x4c473297…fe9f`](https://celoscan.io/tx/0x4c47329726725d0bf09586f14c760c36cb183924c289ef77b4b688208b87fe9f), [`0xdcecc726…d2e8`](https://celoscan.io/tx/0xdcecc726d42d5966fb0cd5fa9d0ca945bd77db1a5a1f74b40aeb0fe4ce49d2e8). The recipient so far is our own test wallet: see Limitations. |
 | Altana: Smart Agentic Wallets | Agent acts from an Altana wallet under a capped, expiring, revocable session key | Grant [`0x019e5549…a23f`](https://celoscan.io/tx/0x019e5549f88b5c9e5c57022b29acd0b756c9decda123cdef20164a64b2a8a23f), agent payment [`0x1b246b1c…0fe3`](https://celoscan.io/tx/0x1b246b1c19de81f095462c30a3174a1aa25fe0b28220977fe5ac6a1763f80fe3), over-cap payment reverted onchain [`0xee96efc3…f2f3`](https://celoscan.io/tx/0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3), revoke [`0xf899433c…e98f`](https://celoscan.io/tx/0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f) |
 | All tracks | ERC-8004 identity | agentId 10243, registration [`0xc2364719…72a2`](https://celoscan.io/tx/0xc236471937b1dd3de3f65e5c402e9be9e20ee92b53e4a5a8f9981b58a85672a2) |
-| Self Agent ID | Not entered | Registration needs a passport scan that hasn't been done, and the human check failed gate G3 (`docs/VERIFIED.md`). |
+| Self Agent ID | Not entered | Two registration attempts failed (a network timeout, then the Self app declined the scan), and the human check failed gate G3 (`docs/VERIFIED.md` V4). |
 
 Every tagged transaction we know of is listed in [`docs/EVIDENCE.md`](docs/EVIDENCE.md). That file is rebuilt and re-checked onchain by `scripts/evidence.ts`.
 
@@ -111,7 +111,7 @@ Not built: voice notes, converting surplus back to USDT (the cNGN to USDT Textil
 
 **Requests and replay.** Every write to the API is a `personal_sign` by the acting wallet over the action, its body and a timestamp. It must be at most 10 minutes old and is rejected if seen before. Payment requests carry a nonce, so they are idempotent, and C1 rejects a request ID it has already seen. Releases are once per stage onchain. The API is rate-limited (120 requests per minute per IP). The Telegram webhook checks Telegram's secret header. A Telegram chat acts as the owner only after it was linked with a single-use, 15-minute code that only the owner's signature can create.
 
-**What is not protected.** If the owner's browser or device is compromised, the owner key is exposed. A verifier who colludes with the contractor can confirm unfinished work; the owner's defences are choosing the verifier, holding releases, and the stage cap. The server's SQLite database holds Telegram chat IDs and wallet addresses only, with no other personal data.
+**What is not protected.** If the owner's browser or device is compromised, the owner key is exposed. A verifier who colludes with the contractor can confirm unfinished work; the owner's defences are choosing the verifier, holding releases, and the stage cap. The server's SQLite database holds Telegram chat IDs and wallet addresses only, with no other personal data. The read-only owner views (mandates, ledger, stock) are public to anyone who knows the owner's wallet address, the same as the onchain payments themselves. Every write needs the right wallet's signature.
 
 ## Regulation
 
@@ -119,4 +119,4 @@ tendr does not hold users' keys or funds. Nigeria's CBN virtual asset rules took
 
 ## Licences
 
-Code in this repo was written during the hackathon (from 20 Nov 2026). Dependencies and their licences: viem (MIT), @celo/attribution-tags (MIT), @altananetwork/sdk (Apache-2.0), fastify, @fastify/static, @fastify/rate-limit (MIT), grammY (MIT), @anthropic-ai/sdk (Apache-2.0), React and React DOM (MIT), Vite (MIT), OpenZeppelin Contracts (MIT), Foundry forge-std (MIT/Apache-2.0), dotenv (BSD-2-Clause), tsx and Vitest (MIT).
+Code in this repo was written during the hackathon (from 20 Nov 2026). Dependencies and their licences: viem (MIT), @celo/attribution-tags (MIT), @altananetwork/sdk (Apache-2.0), fastify, @fastify/static, @fastify/rate-limit (MIT), grammY (MIT), @anthropic-ai/sdk (Apache-2.0), @selfxyz/agent-sdk (BUSL-1.1, used only by the registration script), React and React DOM (MIT), Vite (MIT), OpenZeppelin Contracts (MIT), Foundry forge-std (MIT/Apache-2.0), dotenv (BSD-2-Clause), tsx and Vitest (MIT).

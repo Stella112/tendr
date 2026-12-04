@@ -21,6 +21,7 @@
   "dependencies": {
     "@altananetwork/sdk": "1.2.0",
     "@celo/attribution-tags": "0.7.0",
+    "@selfxyz/agent-sdk": "0.3.1",
     "@tendr/altana": "workspace:*",
     "@tendr/chain": "workspace:*",
     "@tendr/textile": "workspace:*",

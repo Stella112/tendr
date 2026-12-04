@@ -374,7 +374,7 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     } else if (kind === "sale") {
       if (qty === 0) throw new HttpError(400, "quantity must be more than 0");
       if (qty > level) throw new HttpError(400, `only ${level} ${it.unit} in stock; record the stock that came in first, or count it`);
-      price = body.price != null && body.price !== "" ? money(body.price, "price") : it.sell_price; if (!price) throw new HttpError(400, "set a price");
+      price = body.price != null && body.price !== "" ? money(body.price, "price") : it.sell_price; if (!price || BigInt(price) === 0n) throw new HttpError(400, "set a price above 0");
     } else if (kind === "count") qty = qty - level; // store the correction
     else throw new HttpError(400, "kind must be in, sale or count");
     db.prepare("INSERT INTO stock_moves (item_id, owner, kind, qty, unit_cost, supplier, price, by, at) VALUES (?,?,?,?,?,?,?,?,?)").run(it.id, it.owner, kind, qty, unitCost, supplier, price, signer, now);
