@@ -21,3 +21,5 @@
 | D17 | 2026-12-04 | Phase 1 builds C1's payee/caps/expiry/pause/revoke part only, because Phase 1 acceptance needs a non-approved payee rejected. Stages + verifier signatures stay in Phase 2. | Acceptance test ordering. | yes |
 | D18 | 2026-12-04 | M1 funding swap is sent **from the Altana wallet** as one admin `execute` batch `[approve(reactor), swap]`. Taker = Altana wallet address. Tag comes from Altana `appCode` (`altana,celo_a31db52de193`); we do not append a second suffix. | Textile: indexers read only the last tag. Altana tags the last call with data. | yes |
 | D19 | 2026-12-04 | Revoked session keys cannot be reused (Altana: revocation is permanent), so each grant uses a fresh session key; `.env` holds the current one. | Altana sessions doc. | yes |
+| D20 | 2026-12-04 | Maris approved a second Textile swap of exactly 1.00 USDT (Phase 1 M1 funding path, from the Altana owner wallet). | CLAUDE.md §3.C.11. | no |
+| D21 | 2026-12-04 | Maris confirmed 4 extra txs from the build wallet (nonce 13 vs 9 from scripts, ~6 CELO) were their own. Key not considered exposed. | Security check. | n/a |

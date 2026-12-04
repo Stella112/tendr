@@ -1,3 +1,23 @@
 2026-12-04T14:59:17.457Z owner CELO=1.374020438411232 USDT=340000 cNGN=0; build CELO=7.831453317299999
 2026-12-04T14:59:43.801Z deploy C1=0xe31234bc6e9d78b40cf8a57315ba918a042d46d9 tx=0x13e82b8b6547488f5491fb72fb700cb56cccb59bf936d188b16b414869ec3d02 status=success
 2026-12-04T15:00:02.782Z move 445370 USDT build->owner tx=0xc773794b462020e07f02f6d20244c805512a577af471d8581609bb1164c7f8f3; owner USDT=340000
+2026-12-04T15:00:19.520Z owner CELO=1.374020438411232 USDT=785370 cNGN=0; build CELO=7.3879764948
+2026-12-04T15:15:11.610Z owner CELO=1.374020438411232 USDT=785370 cNGN=0; build CELO=7.3879764948
+2026-12-04T15:19:26.043Z owner CELO=1.374020438411232 USDT=1035370 cNGN=0; build CELO=1.3899783748116
+2026-12-04T15:19:50.334Z quote rfq=rfq_n0BUrH9enmO7N7DM takerPays=1000000 buy=1451066818 expiresAt=2026-12-04T15:21:50.000Z
+2026-12-04T15:19:56.911Z swap via Altana {"ok":true,"txHash":"0x0cd9ea1f1980e2c7cb9a6a1d048486514f02df84a7f091c101ec7f38a7515069","statusCode":200}
+2026-12-04T15:19:59.136Z swap submit HTTP 200; verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T15:19:59.444Z owner cNGN +1451066818
+2026-12-04T15:21:43.757Z mandate id=1 (cNGN, 300/payment, 500/day, payee=0xDeB7C9F7DBa79274872CDc4b0F878E9618fd598f) {"ok":true,"txHash":"0x269913325bf00c60b229aff31f3fae5058f906704a464985f73991d82b97d063","statusCode":200} verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T15:21:54.439Z owner CELO=1.1384970389525775 USDT=35370 cNGN=1451066818; build CELO=1.3899783748116
+2026-12-04T15:22:33.800Z grant session key=0x7cB8B5A2dFcf5CED0FB3DF2040C5E400d06b8cE8 status=granted legs=[{"chainId":42220,"kind":"account","status":"CONFIRMED","transactionHash":"0x019e5549f88b5c9e5c57022b29acd0b756c9decda123cdef20164a64b2a8a23f"}]
+2026-12-04T15:22:43.387Z owner CELO=1.0191394519089265 USDT=35370 cNGN=1451066818; build CELO=1.3899783748116
+2026-12-04T15:23:04.764Z session pay 100 cNGN to allowed payee {"ok":true,"txHash":"0x1b246b1c19de81f095462c30a3174a1aa25fe0b28220977fe5ac6a1763f80fe3","statusCode":200} verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T15:23:05.014Z payee cNGN +100000000
+2026-12-04T15:23:19.947Z session pay over per-payment cap (300.000001 cNGN) {"ok":false,"code":"unknown","message":"0x3e762764. Try again; the debug log has the whole failure."}
+2026-12-04T15:23:25.267Z session pay to non-approved payee 0x4Aa5d5bA9883f02DF530e38B9a24107291F1e092 {"ok":false,"code":"unknown","message":"0xa0a30653. Try again; the debug log has the whole failure."}
+2026-12-04T15:23:29.159Z session direct cNGN.transfer (bypass attempt) {"ok":false,"code":"call_not_permitted","message":"This session key is not allowed to make this call. Grant a new session key that allows it, as permissions cannot be widened."}
+2026-12-04T15:23:51.585Z direct C1.pay over cap from wallet EOA tx=0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3 status=reverted
+2026-12-04T15:24:16.975Z revoke status=revoked tx=0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f
+2026-12-04T15:24:22.503Z session pay after revoke {"ok":false,"code":"unknown","message":"Key hash 0x98c79ddcac84ef4ab9323d94cb19f1fe505d1ffbe97622ac2ea976db63ea53cc is unknown. Try again; the debug log has the whole failure."}
+2026-12-04T15:24:32.784Z owner CELO=0.832180975030366 USDT=35370 cNGN=1351066818; build CELO=1.3899783748116

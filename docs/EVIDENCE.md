@@ -12,3 +12,9 @@ Every counted transaction, with its purpose and decoded tag. None yet: no counte
 | 0x4f4cf5831ad4ea34c11e08f3a9717793d7a316ccfdb4e403a964d255b5716828 | 2026-12-04 | Altana session payment 0.05 USDT inside cap | test owner 0xeE74 | altana,celo_a31db52de193 |
 | 0xafd092d925698ca76488756be1372b8d565c33aa59e8dfe72a9e5cb706cbb0b3 | 2026-12-04 | Altana recipient-restriction probe 0.01 USDT | test owner 0xeE74 | altana,celo_a31db52de193 |
 | 0xaeaba741927bceab51454568a6260ad16f33ba02372906875650c40d1d08bcb8 | 2026-12-04 | Altana session revoke | test owner 0xeE74 | (relayed) |
+| 0x0cd9ea1f1980e2c7cb9a6a1d048486514f02df84a7f091c101ec7f38a7515069 | 2026-12-04 | M1 funding: Textile swap 1.00 USDT -> 1451.07 cNGN via Altana wallet | test owner 0xeE74 | altana,celo_a31db52de193 |
+| 0x269913325bf00c60b229aff31f3fae5058f906704a464985f73991d82b97d063 | 2026-12-04 | approve C1 + create mandate 1 | test owner 0xeE74 | altana,celo_a31db52de193 |
+| 0x019e5549f88b5c9e5c57022b29acd0b756c9decda123cdef20164a64b2a8a23f | 2026-12-04 | grant agent session (C1.pay only) | test owner 0xeE74 | (relayed) |
+| 0x1b246b1c19de81f095462c30a3174a1aa25fe0b28220977fe5ac6a1763f80fe3 | 2026-12-04 | agent pays 100 cNGN via C1 under session | test owner 0xeE74 | altana,celo_a31db52de193 |
+| 0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3 | 2026-12-04 | over-cap pay mined and reverted onchain (proof) | test owner 0xeE74 | n/a |
+| 0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f | 2026-12-04 | revoke agent session | test owner 0xeE74 | (relayed) |

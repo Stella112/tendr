@@ -128,3 +128,16 @@ Test owner `0xeE74ba886b522bC62415476B9A9B3363C925ef9A` (generated, key in .env)
 - **Revoke — PASS:** one tx `0xaeaba741927bceab51454568a6260ad16f33ba02372906875650c40d1d08bcb8`; next payment refused ("Key hash … is unknown").
 - USDT cap relay issue: not seen; USDT cap enforced correctly.
 - **V7 tag through Altana — PASS:** verifyTx on both executed txs = `{"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74…ef9a"}`. Credit goes to the Altana wallet (sender), not the relay. (G4 PASS)
+
+## Phase 1 mainnet run (2026-12-04) — log: docs/evidence-phase1.log
+- C1 `TendrMandates` deployed: `0xe31234bc6e9d78b40cf8a57315ba918a042d46d9` (tx `0x13e82b8b6547488f5491fb72fb700cb56cccb59bf936d188b16b414869ec3d02`).
+- M1 funding: Textile quote with taker = Altana wallet (EOA-signed TakerControl accepted for the 7702 wallet). One admin execute batch [approve, swap]: `0x0cd9ea1f1980e2c7cb9a6a1d048486514f02df84a7f091c101ec7f38a7515069`, +1451.066818 cNGN in the Altana wallet, verifyTx `altana,celo_a31db52de193`, sender = wallet.
+- Mandate 1 created by the wallet (approve C1 1000 cNGN + createMandate 300/payment, 500/day, 3 days, payee = build wallet as test stand-in): `0x269913325bf00c60b229aff31f3fae5058f906704a464985f73991d82b97d063`, tagged.
+- Session grant (calls: only `pay(uint256,address,uint256,bytes32)` on C1; register:false; no second KeyStore fee): `0x019e5549f88b5c9e5c57022b29acd0b756c9decda123cdef20164a64b2a8a23f`. Cost ~0.12 CELO.
+- Session payment 100 cNGN to allowed payee: `0x1b246b1c19de81f095462c30a3174a1aa25fe0b28220977fe5ac6a1763f80fe3`, payee +100 cNGN, verifyTx `altana,celo_a31db52de193`.
+- Over per-payment cap via session: refused at relay with C1 revert `0x3e762764` = `OverPerPaymentCap()`.
+- Non-approved payee via session: refused at relay with C1 revert `0xa0a30653` = `PayeeNotAllowed()`.
+- Bypass (session calls cNGN.transfer directly): `call_not_permitted`.
+- Same over-cap call sent directly from the wallet EOA with fixed gas, **mined and reverted onchain**: `0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3` (status reverted).
+- Revoke: `0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f`; next session pay refused ("Key hash … is unknown").
+- Relay error codes for C1 reverts come back as `unknown` with the raw selector; the engine must decode C1 selectors itself.

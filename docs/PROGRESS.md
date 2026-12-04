@@ -8,3 +8,4 @@
 - Read-only mainnet spike (`scripts/v0-readonly.ts`): chain id, token metadata, contract code, Textile preview + levels. Log: docs/evidence-v0-readonly.log.
 - Blocked on Maris: attribution code, build wallet, Telegram token, Loops House URL, named users, GitHub repo.
 - V1/V2/V3/V5/V6/V7/V8 run on mainnet; results in VERIFIED.md, hashes in EVIDENCE.md. V9 skipped (D13). V4, V10, V11 open.
+- Phase 1: Textile + Altana + C1 packages built and tested; full money path run on mainnet (see VERIFIED.md Phase 1).
