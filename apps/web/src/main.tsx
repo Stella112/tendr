@@ -1,0 +1,275 @@
+import { StrictMode, useEffect, useState, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { getAddress, isAddress, type Address, type Hex } from "viem";
+import "./styles.css";
+import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAccount, ownerKey, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
+import { createMandate, createProject, executeSwap, grantAgent, quoteUsdtToCngn, revokeAgent } from "./owner";
+
+const REPORT = "https://github.com/"; // replaced with the repo issues URL once the public repo exists
+
+function useRoute() {
+  const [h, setH] = useState(location.hash.slice(1) || "/");
+  useEffect(() => { const f = () => setH(location.hash.slice(1) || "/"); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  const path = (location.pathname !== "/" ? location.pathname : h).split("/").filter(Boolean);
+  return path;
+}
+const go = (p: string) => { location.hash = p; };
+
+function useAction<T>() {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [res, setRes] = useState<T | null>(null);
+  const run = async (f: () => Promise<T>) => { setBusy(true); setErr(""); try { setRes(await f()); } catch (e) { setErr(nice(e)); } finally { setBusy(false); } };
+  return { busy, err, res, run, setRes };
+}
+function nice(e: unknown) {
+  const m = (e as Error)?.message ?? String(e);
+  if (/User rejected|denied/i.test(m)) return "You cancelled in your wallet.";
+  if (/insufficient_funds|Not enough CELO|asset deficits/i.test(m)) return "Not enough CELO in the owner wallet to pay network fees. Add CELO and try again.";
+  return m.length > 300 ? `${m.slice(0, 300)}…` : m;
+}
+function useLoad<T>(f: () => Promise<T>, deps: unknown[] = []) {
+  const [d, setD] = useState<T | null>(null); const [err, setErr] = useState(""); const [n, setN] = useState(0);
+  useEffect(() => { setErr(""); f().then(setD).catch((e) => setErr(nice(e))); }, [...deps, n]);
+  return { d, err, reload: () => setN(n + 1) };
+}
+const Err = ({ m }: { m: string }) => m ? <div className="err">{m} <a href={REPORT} target="_blank">Report a problem</a></div> : null;
+const Ok = ({ children }: { children: ReactNode }) => <div className="ok">{children}</div>;
+const Tx = ({ h }: { h?: string | null }) => h ? <a href={scan(h)} target="_blank">view on Celoscan</a> : null;
+function Field(p: { label: string; value: string; set: (v: string) => void; ph?: string; type?: string }) {
+  return <><label>{p.label}</label><input value={p.value} placeholder={p.ph} type={p.type ?? "text"} inputMode={p.type === "number" ? "decimal" : undefined} onChange={(e) => p.set(e.target.value)} /></>;
+}
+const asAddr = (v: string, name: string): Address => { if (!isAddress(v.trim())) throw new Error(`${name}: not a valid wallet address`); return getAddress(v.trim()); };
+
+// ---------------- Owner ----------------
+function OwnerSetup({ done }: { done: () => void }) {
+  const [k, setK] = useState(""); const a = useAction<string>();
+  return <div className="card">
+    <h1>Your owner wallet</h1>
+    <p className="mut">Your owner key stays in this browser. tendr's server never sees it. Write the backup down somewhere safe: if you lose it, you lose control of the wallet.</p>
+    <button onClick={() => a.run(async () => { const key = newOwnerKey(); done(); return key; })}>Create a new owner wallet</button>
+    <Field label="Or paste an existing owner key" value={k} set={setK} ph="0x…" type="password" />
+    <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return ""; })}>Use this key</button>
+    <p className="mut">A new Altana wallet on Celo needs about 11 CELO once for its onchain registration, plus small fees for each action (0.1–0.3 CELO in our tests).</p>
+    <Err m={a.err} />
+  </div>;
+}
+
+function Dashboard() {
+  const [has, setHas] = useState(!!ownerKey());
+  const acct = ownerAccount();
+  const { d, err, reload } = useLoad(async () => {
+    if (!acct) return null;
+    const c = await config();
+    const [o, celo, cngn, usdt] = await Promise.all([api(`/api/owner/${acct.address}`), pc.getBalance({ address: acct.address }), balanceOf(c.tokens.cNGN, acct.address), balanceOf(c.tokens.USDT, acct.address)]);
+    return { o, celo, cngn, usdt };
+  }, [has]);
+  const g = useAction<string | undefined>(); const tg = useAction<string>();
+  if (!has || !acct) return <OwnerSetup done={() => setHas(true)} />;
+  const s = d?.o.session;
+  return <>
+    <div className="card">
+      <div className="mut">Owner wallet</div><code>{acct.address}</code>
+      {d && <div className="row"><span>{fmt(d.cngn)} cNGN</span><span>{fmt(d.usdt)} USDT</span><span>{fmt(d.celo, 18).slice(0, 6)} CELO</span></div>}
+      {d && d.celo < 300000000000000000n && <div className="err">Low CELO: add CELO so tendr can pay network fees.</div>}
+    </div>
+    <nav><a className="btn" href="#/new/project">New project</a><a className="btn" href="#/new/vehicle">Vehicle</a><a className="btn" href="#/new/shop">Shop</a></nav>
+    <nav><a className="btn secondary" href="#/fund">Fund: USDT → cNGN</a><a className="btn secondary" href="#/new/paylink">New pay link</a></nav>
+    <div className="card">
+      <h2>Agent key</h2>
+      {s && !s.revoked ? <p>Active until {new Date(s.expiry * 1000).toLocaleString()}</p> : <p className="mut">{s?.revoked ? "Revoked." : "Not granted yet."} The agent can only call tendr's payment contract, never move tokens directly.</p>}
+      {(!s || s.revoked) && <button disabled={g.busy} onClick={() => g.run(() => grantAgent(7).then((t) => { reload(); return t; }))}>{g.busy ? "Granting…" : "Grant agent key (7 days)"}</button>}
+      {s && !s.revoked && <button className="danger" disabled={g.busy} onClick={() => g.run(() => revokeAgent().then((t) => { reload(); return t; }))}>{g.busy ? "Revoking…" : "Revoke agent key (one transaction)"}</button>}
+      {g.res && <Ok>Done. <Tx h={g.res} /></Ok>}<Err m={g.err} />
+    </div>
+    <div className="card">
+      <h2>Telegram</h2>
+      {d?.o.telegramLinked ? <p>Linked. Alerts go to Telegram.</p> : <>
+        <button className="secondary" disabled={tg.busy} onClick={() => tg.run(async () => (await api("/api/telegram/code", await ownerSigned("telegram-code", {}))).code)}>Get a link code</button>
+        {tg.res && <Ok>Send <b>/start {tg.res}</b> to the tendr bot within 15 minutes.</Ok>}<Err m={tg.err} /></>}
+    </div>
+    <Err m={err} />
+    {d?.o.projects.map((p: any) => <a key={p.id} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }} href={`#/project/${p.id}`}>
+      <b>{p.name}</b> <span className="pill">Project</span><div className="mut">{p.stages.filter((x: any) => x.state === "Released").length}/{p.stages.length} stages released{p.held ? " · on hold" : ""}</div></a>)}
+    {d?.o.mandates.map((m: any) => <a key={m.id} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }} href={`#/mandate/${m.id}`}>
+      <b>{m.label}</b> <span className="pill">{m.mode}</span><div className="mut">{fmt(m.per_payment_cap)} per payment · {fmt(m.period_cap)} per {m.period}</div></a>)}
+    {d?.o.paylinks.map((l: any) => <div key={l.id} className="card"><b>{l.label}</b> <span className="pill">pay link</span>
+      <div className="mut">{l.expected_amount ? `${fmt(l.expected_amount)} expected ` : ""}{l.every ? `every ${l.every}` : ""}</div><code>{location.origin}/#/pay/{l.id}</code></div>)}
+    {!!d?.o.requests.filter((r: any) => r.state === "PendingApproval").length && <div className="card"><h2>Waiting for you</h2>
+      {d.o.requests.filter((r: any) => r.state === "PendingApproval").map((r: any) => <Approve key={r.request_id} r={r} done={reload} />)}</div>}
+    <div className="card"><h2>Activity</h2>{d?.o.events.map((e: any, i: number) => <div key={i} className="row"><span>{e.detail}</span><Tx h={e.tx_hash} /></div>)}{d && !d.o.events.length && <p className="mut">Nothing yet.</p>}</div>
+    <button className="secondary" onClick={() => { if (confirm("Remove the owner key from this browser? Make sure you have the backup.")) { forgetOwnerKey(); setHas(false); } }}>Remove key from this browser</button>
+  </>;
+}
+function Approve({ r, done }: { r: any; done: () => void }) {
+  const a = useAction<any>();
+  return <div className="row"><span>{fmt(r.amount)} to {short(r.payee)}</span>
+    <button style={{ width: "auto", marginTop: 0, padding: "8px 14px" }} disabled={a.busy} onClick={() => a.run(async () => { const x = await api(`/api/requests/${r.request_id.slice(0, 10)}/approve`, await ownerSigned("approve", {})); done(); return x; })}>{a.busy ? "…" : "Approve"}</button><Err m={a.err} /></div>;
+}
+
+function NewProject() {
+  const [f, setF] = useState({ name: "", contractor: "", verifier: "", s1: "", s2: "", s3: "", s4: "", days: "30" });
+  const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
+  const a = useAction<any>();
+  return <div className="card"><h1>New building project</h1>
+    <p className="mut">The contractor and verifier you set here can never be changed. Money goes only to the contractor, one stage at a time, only after the verifier signs.</p>
+    <Field label="Project name" value={f.name} set={set("name")} ph="Mum's house, Enugu" />
+    <Field label="Contractor wallet" value={f.contractor} set={set("contractor")} ph="0x…" />
+    <Field label="Verifier wallet (the person who checks the work)" value={f.verifier} set={set("verifier")} ph="0x…" />
+    {(["s1", "s2", "s3", "s4"] as const).map((k, i) => <Field key={k} label={`Stage ${i + 1} amount (cNGN)${i > 1 ? ", optional" : ""}`} value={f[k]} set={set(k)} type="number" />)}
+    <Field label="Days the project stays open" value={f.days} set={set("days")} type="number" />
+    <button disabled={a.busy} onClick={() => a.run(() => createProject({ name: f.name || "Project", contractor: asAddr(f.contractor, "Contractor"), verifier: asAddr(f.verifier, "Verifier"),
+      amounts: [f.s1, f.s2, f.s3, f.s4].filter((x) => x.trim()).map(parse6), days: Number(f.days) || 30 }))}>{a.busy ? "Creating… (about 20 s)" : "Create project"}</button>
+    {a.res && <Ok>Project created. <Tx h={a.res.tx} /> <a href={`#/project/${a.res.id}`}>Open it</a></Ok>}<Err m={a.err} /></div>;
+}
+
+function NewMandate({ mode }: { mode: "vehicle" | "shop" }) {
+  const v = mode === "vehicle";
+  const [f, setF] = useState({ label: v ? "Vehicle repairs" : "Shop suppliers", operator: "", payee: "", payeeLabel: v ? "Garage" : "Supplier", per: "", cap: "", period: v ? "week" : "day", threshold: "", days: "30" });
+  const set = (k: keyof typeof f) => (x: string) => setF({ ...f, [k]: x });
+  const a = useAction<any>();
+  return <div className="card"><h1>{v ? "Vehicle repair wallet" : "Shop supplier wallet"}</h1>
+    <p className="mut">{v ? "Your repair operator can pay only approved garages, inside a weekly cap." : "Your staff can pay only approved suppliers, inside the caps. Customer takings go to your wallet through pay links."}</p>
+    <Field label="Name" value={f.label} set={set("label")} />
+    <Field label={v ? "Repair operator wallet" : "Staff wallet"} value={f.operator} set={set("operator")} ph="0x…" />
+    <Field label={`Approved ${v ? "garage" : "supplier"} wallet`} value={f.payee} set={set("payee")} ph="0x…" />
+    <Field label="Its name" value={f.payeeLabel} set={set("payeeLabel")} />
+    <Field label="Most per payment (cNGN)" value={f.per} set={set("per")} type="number" />
+    <Field label="Most per period (cNGN)" value={f.cap} set={set("cap")} type="number" />
+    <label>Period</label><select value={f.period} onChange={(e) => set("period")(e.target.value)}><option value="day">Day</option><option value="week">Week</option></select>
+    <Field label="Ask me first above (cNGN)" value={f.threshold} set={set("threshold")} type="number" />
+    <Field label="Days it stays open" value={f.days} set={set("days")} type="number" />
+    <button disabled={a.busy} onClick={() => a.run(() => createMandate({ mode, label: f.label, operator: asAddr(f.operator, "Operator"), payees: [{ address: asAddr(f.payee, "Payee"), label: f.payeeLabel }],
+      perPayment: parse6(f.per), periodCap: parse6(f.cap), period: f.period as "day" | "week", threshold: parse6(f.threshold || f.per), days: Number(f.days) || 30, budget: parse6(f.cap) * 4n }))}>{a.busy ? "Creating…" : "Create"}</button>
+    {a.res && <Ok>Created. <Tx h={a.res.tx} /> Share the operator link: <code>{location.origin}/#/op/{a.res.id}</code></Ok>}<Err m={a.err} /></div>;
+}
+
+function Fund() {
+  const [amt, setAmt] = useState("1"); const q = useAction<any>(); const s = useAction<Hex>();
+  const [left, setLeft] = useState(0);
+  useEffect(() => { if (!q.res) return; const t = setInterval(() => setLeft(Math.max(0, Math.floor((q.res.expiresAt - Date.now()) / 1000))), 500); return () => clearInterval(t); }, [q.res]);
+  return <div className="card"><h1>Fund: USDT → cNGN</h1>
+    <p className="mut">Textile FX converts the USDT in your owner wallet to cNGN. Minimum 1 USDT. The quote is firm for about a minute.</p>
+    <Field label="USDT to convert" value={amt} set={setAmt} type="number" />
+    <button className="secondary" disabled={q.busy} onClick={() => { s.setRes(null); q.run(() => quoteUsdtToCngn(parse6(amt))); }}>{q.busy ? "Getting quote…" : "Get quote"}</button>
+    <Err m={q.err} />
+    {q.res && <div className="card"><div className="big">{fmt(q.res.buyAmount)} cNGN</div><div className="mut">fee {fmt(q.res.fee)} USDT · {left > 0 ? `expires in ${left}s` : "expired, get a new quote"}</div>
+      <button disabled={s.busy || left <= 3} onClick={() => s.run(async () => { const tx = await executeSwap(q.res); await api("/api/alerts/funded", await ownerSigned("funded", { text: `${amt} USDT → ${fmt(q.res.buyAmount)} cNGN`, txHash: tx })); return tx; })}>{s.busy ? "Converting…" : "Convert now"}</button></div>}
+    {s.res && <Ok>Converted. <Tx h={s.res} /></Ok>}<Err m={s.err} /></div>;
+}
+
+function NewPaylink() {
+  const [f, setF] = useState({ label: "", amount: "", every: "day", token: "cNGN" }); const a = useAction<string>();
+  return <div className="card"><h1>New pay link</h1>
+    <p className="mut">The payer pays your wallet directly. tendr never holds the money and only sees payments made through this link.</p>
+    <Field label="What is it for" value={f.label} set={(v) => setF({ ...f, label: v })} ph="Keke daily remittance, Musa" />
+    <label>Token</label><select value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })}><option>cNGN</option><option>USDT</option></select>
+    <Field label="Expected amount (optional)" value={f.amount} set={(v) => setF({ ...f, amount: v })} type="number" />
+    <label>Expected every</label><select value={f.every} onChange={(e) => setF({ ...f, every: e.target.value })}><option value="">No schedule</option><option value="day">Day</option><option value="week">Week</option></select>
+    <button disabled={a.busy} onClick={() => a.run(async () => (await api("/api/paylinks", await ownerSigned("create-paylink", { label: f.label, token: f.token, expectedAmount: f.amount ? parse6(f.amount).toString() : undefined, every: f.every || undefined }))).id)}>Create link</button>
+    {a.res && <Ok>Share this link: <code>{location.origin}/#/pay/{a.res}</code></Ok>}<Err m={a.err} /></div>;
+}
+
+function MandateView({ id }: { id: string }) {
+  const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
+  return <div className="card">{d && <><h1>{d.label}</h1>
+    <div className="row"><span>Per payment</span><b>{fmt(d.per_payment_cap)} cNGN</b></div>
+    <div className="row"><span>Per {d.period}</span><b>{fmt(d.period_cap)} cNGN</b></div>
+    <div className="row"><span>Ask owner above</span><b>{fmt(d.approval_threshold)} cNGN</b></div>
+    <div className="row"><span>Operator</span><code>{short(d.operator)}</code></div>
+    <div className="row"><span>Open until</span><span>{new Date(d.expiry * 1000).toLocaleDateString()}</span></div>
+    <h2>Approved payees</h2>{d.payees.map((p: any) => <div className="row" key={p.address}><span>{p.label}</span><code>{short(p.address)}</code></div>)}
+    <p className="mut">Operator link: <code>{location.origin}/#/op/{d.id}</code></p></>}<Err m={err} /></div>;
+}
+
+function ProjectView({ id }: { id: string }) {
+  const { d, err, reload } = useLoad(() => api(`/api/projects/${id}`), [id]); const h = useAction<any>();
+  return <div className="card">{d && <><h1>{d.name}</h1>
+    <div className="row"><span>Contractor</span><code>{short(d.contractor)}</code></div><div className="row"><span>Verifier</span><code>{short(d.verifier)}</code></div>
+    <h2>Stages</h2>{d.stages.map((s: any) => <div className="row" key={s.idx}><span>Stage {s.idx + 1}: {fmt(s.amount)} cNGN</span><span><span className="pill">{s.state}</span> <Tx h={s.tx_hash} /></span></div>)}
+    {ownerAccount()?.address.toLowerCase() === d.owner && <button className="secondary" disabled={h.busy} onClick={() => h.run(async () => { const r = await api(`/api/projects/${id}/hold`, await ownerSigned("hold", { held: !d.held })); reload(); return r; })}>{d.held ? "Resume releases" : "Hold releases"}</button>}
+    <p className="mut">Contractor link: <code>{location.origin}/#/claim/{id}</code></p>
+    <p className="mut">Verifier link: <code>{location.origin}/#/verify/{id}</code></p></>}<Err m={err || h.err} /></div>;
+}
+
+// ---------------- Phone wallet pages ----------------
+function Operator({ id }: { id: string }) {
+  const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
+  const [payee, setPayee] = useState(""); const [amt, setAmt] = useState(""); const a = useAction<any>();
+  return <div className="card">{d && <><h1>Request a payment</h1><p className="mut">{d.label}. Up to {fmt(d.per_payment_cap)} cNGN per payment.</p>
+    <label>Pay to</label><select value={payee} onChange={(e) => setPayee(e.target.value)}><option value="">Choose…</option>{d.payees.map((p: any) => <option key={p.address} value={p.address}>{p.label}</option>)}</select>
+    <Field label="Amount (cNGN)" value={amt} set={setAmt} type="number" />
+    <button disabled={a.busy || !payee || !amt} onClick={() => a.run(async () => api("/api/requests", await phoneSigned("request-payment", { mandateId: id, payee, amount: parse6(amt).toString(), nonce: crypto.randomUUID() })))}>{a.busy ? "Sending…" : "Request payment"}</button>
+    {a.res && (a.res.state === "Paid" ? <Ok>Paid. <Tx h={a.res.txHash} /></Ok> : a.res.state === "PendingApproval" ? <Ok>Sent to the owner for approval.</Ok> : <div className="err">{a.res.state}: {a.res.reason}</div>)}</>}<Err m={err || a.err} /></div>;
+}
+
+function Claim({ id }: { id: string }) {
+  const { d, err, reload } = useLoad(() => api(`/api/projects/${id}`), [id]); const a = useAction<any>();
+  const next = d?.stages.find((s: any) => s.state === "Open");
+  return <div className="card">{d && <><h1>{d.name}</h1><p className="mut">For the contractor. Tell the owner a stage is finished; the verifier then checks it.</p>
+    {d.stages.map((s: any) => <div className="row" key={s.idx}><span>Stage {s.idx + 1}: {fmt(s.amount)} cNGN</span><span className="pill">{s.state}</span></div>)}
+    {next && <button disabled={a.busy} onClick={() => a.run(async () => { const r = await api(`/api/projects/${id}/stages/${next.idx}/claim`, await phoneSigned("claim-stage", {})); reload(); return r; })}>{a.busy ? "Sending…" : `Stage ${next.idx + 1} is finished`}</button>}
+    {a.res && <Ok>Sent. The verifier has been asked to check.</Ok>}</>}<Err m={err || a.err} /></div>;
+}
+
+function Verify({ id }: { id: string }) {
+  const { d, err, reload } = useLoad(() => api(`/api/projects/${id}`), [id]); const a = useAction<any>();
+  const s = d?.stages.find((x: any) => x.state === "Claimed");
+  return <div className="card">{d && <><h1>Check stage</h1><p className="mut">{d.name}. Only sign if you have seen the work yourself. Your signature releases the money to the contractor.</p>
+    {s ? <><div className="big">Stage {s.idx + 1}: {fmt(s.amount)} cNGN</div><div className="row"><span>Goes to contractor</span><code>{short(d.contractor)}</code></div>
+      <button disabled={a.busy} onClick={() => a.run(async () => {
+        const wc = await phoneWallet();
+        if (wc.account!.address.toLowerCase() !== d.verifier) throw new Error("This wallet is not the verifier for this project.");
+        const signature = await wc.signTypedData({ account: wc.account!, domain: { name: "tendr", version: "1", chainId: 42220, verifyingContract: d.c1 },
+          types: { StageConfirmation: [{ name: "projectId", type: "uint256" }, { name: "stageIndex", type: "uint256" }, { name: "contractor", type: "address" }, { name: "amount", type: "uint256" }] },
+          primaryType: "StageConfirmation", message: { projectId: BigInt(d.c1_id), stageIndex: BigInt(s.idx), contractor: d.contractor, amount: BigInt(s.amount) } });
+        const r = await api(`/api/projects/${id}/stages/${s.idx}/confirm`, { signature }); reload(); return r;
+      })}>{a.busy ? "Waiting for signature…" : "I checked it: confirm with one signature"}</button></>
+      : <p>No stage is waiting for you.</p>}
+    {a.res && (a.res.state === "Released" ? <Ok>Confirmed and released. <Tx h={a.res.txHash} /></Ok> : <Ok>Confirmed. {a.res.note ?? a.res.error ?? ""}</Ok>)}</>}<Err m={err || a.err} /></div>;
+}
+
+function Pay({ id }: { id: string }) {
+  const { d, err } = useLoad(() => api(`/api/paylinks/${id}`), [id]);
+  const [amt, setAmt] = useState(""); const a = useAction<string>();
+  useEffect(() => { if (d?.expected_amount) setAmt(fmt(d.expected_amount)); }, [d]);
+  return <div className="card">{d && <><h1>{d.label}</h1><p className="mut">You pay the owner's wallet directly: <code>{short(d.owner)}</code></p>
+    <Field label={`Amount (${d.symbol})`} value={amt} set={setAmt} type="number" />
+    <button disabled={a.busy || !amt} onClick={() => a.run(async () => {
+      const c = await config(); const tx = await payTagged(d.token, d.owner, parse6(amt), c.code);
+      await pc.waitForTransactionReceipt({ hash: tx });
+      for (let i = 0; i < 5; i++) { try { return (await api(`/api/paylinks/${id}/paid`, { txHash: tx })).receiptId; } catch (e) { if (i === 4) throw e; await new Promise((r) => setTimeout(r, 3000)); } }
+      return "";
+    })}>{a.busy ? "Paying…" : `Pay ${amt || ""} ${d.symbol}`}</button>
+    {a.res && <Ok>Paid. <a href={`#/r/${a.res}`}>Open your receipt</a></Ok>}</>}<Err m={err || a.err} /></div>;
+}
+
+function Receipt({ id }: { id: string }) {
+  const { d, err } = useLoad(() => api(`/api/receipts/${id}`), [id]);
+  return <div className="card">{d && <><h1>Receipt</h1><div className="big">{d.display} {d.symbol}</div>
+    <div className="row"><span>For</span><span>{d.label}</span></div><div className="row"><span>From</span><code>{short(d.payer)}</code></div>
+    <div className="row"><span>To</span><code>{short(d.owner)}</code></div><div className="row"><span>When</span><span>{new Date(d.block_time * 1000).toLocaleString()}</span></div>
+    <a className="btn secondary" href={d.celoscan} target="_blank">View on Celoscan</a>
+    <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`Receipt: ${d.display} ${d.symbol} for ${d.label} ${location.href}`)}`}>Share on WhatsApp</a></>}<Err m={err} /></div>;
+}
+
+function App() {
+  const r = useRoute();
+  const [p0, p1, p2] = r;
+  let page: ReactNode;
+  if (!p0) page = <Dashboard />;
+  else if (p0 === "new" && p1 === "project") page = <NewProject />;
+  else if (p0 === "new" && (p1 === "vehicle" || p1 === "shop")) page = <NewMandate mode={p1} />;
+  else if (p0 === "new" && p1 === "paylink") page = <NewPaylink />;
+  else if (p0 === "fund") page = <Fund />;
+  else if (p0 === "mandate") page = <MandateView id={p1} />;
+  else if (p0 === "project") page = <ProjectView id={p1} />;
+  else if (p0 === "op") page = <Operator id={p1} />;
+  else if (p0 === "claim") page = <Claim id={p1} />;
+  else if (p0 === "verify") page = <Verify id={p1} />;
+  else if (p0 === "pay") page = <Pay id={p1} />;
+  else if (p0 === "r") page = <Receipt id={p1} />;
+  else page = <p>Page not found. <a href="#/">Home</a></p>;
+  void p2;
+  return <main><header><b>tendr</b><span>Own more. Worry less.</span></header>{page}</main>;
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

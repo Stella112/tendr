@@ -2,6 +2,7 @@
 // It signs only calls the engine approved, and only C1.pay / C1.releaseStage (session permissions).
 import { keccak256, concat, toHex, encodeFunctionData, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { signerFromPrivateKey } from "@altananetwork/sdk";
 import { altanaClient, restoreSession, run, type ExecOutcome } from "@tendr/altana";
 import type { Db } from "./db";
 
@@ -31,6 +32,8 @@ export class Agent {
   keyFor(wallet: string, gen: number): Hex { return keccak256(concat([this.master, toHex(`tendr-session:${wallet.toLowerCase()}:${gen}`)])); }
   /** Address the owner's browser grants the session to. */
   sessionAddress(wallet: string) { return privateKeyToAccount(this.keyFor(wallet, this.generation(wallet).gen)).address; }
+  /** Uncompressed secp256k1 public key, as the Altana Signer reports it. */
+  sessionPublicKey(wallet: string) { return signerFromPrivateKey(this.keyFor(wallet, this.generation(wallet).gen)).publicKey; }
 
   session(wallet: string) {
     const r = this.db.prepare("SELECT * FROM sessions WHERE wallet = ?").get(wallet.toLowerCase()) as any;

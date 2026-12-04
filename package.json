@@ -8,7 +8,9 @@
   },
   "scripts": {
     "test": "pnpm -r --if-present test",
-    "spike:v0": "tsx scripts/v0-readonly.ts"
+    "spike:v0": "tsx scripts/v0-readonly.ts",
+    "build": "pnpm --filter ./apps/web exec vite build",
+    "start": "pnpm --filter ./apps/api start"
   },
   "devDependencies": {
     "dotenv": "18.0.10",

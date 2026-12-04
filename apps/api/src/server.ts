@@ -5,6 +5,7 @@ import fstatic from "@fastify/static";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
+import { publicKeyToAddress } from "viem/accounts";
 import { getAddress, isAddress, keccak256, toHex, type Address, type Hex } from "viem";
 import { publicClient, TOKENS } from "@tendr/chain";
 import { openDb, type Db } from "./db";
@@ -44,14 +45,17 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   app.get("/api/config", async () => ({ c1: opts.c1, chainId: 42220, code: opts.code, tokens: TOKENS }));
 
   // ---- Owner setup (owner signs; config is read back from C1 onchain, never trusted from the client) ----
-  app.get("/api/agent-key/:wallet", async (req: any) => ({ sessionAddress: agent.sessionAddress(addr(req.params.wallet, "wallet")) }));
+  app.get("/api/agent-key/:wallet", async (req: any) => {
+    const w = addr(req.params.wallet, "wallet");
+    return { sessionAddress: agent.sessionAddress(w), sessionPublicKey: agent.sessionPublicKey(w) };
+  });
 
   app.post("/api/sessions", async (req: any) => {
     const { signer, body } = await auth("register-session", req);
     if (!body.serialized?.publicKey) throw new HttpError(400, "missing session");
     const expected = agent.sessionAddress(signer);
     if (lc(body.serialized.walletAddress) !== signer) throw new HttpError(400, "session is for another wallet");
-    if (!lc(body.serialized.publicKey).endsWith(lc(expected).slice(2))) throw new HttpError(400, "session was not granted to the tendr agent key");
+    if (lc(publicKeyToAddress(body.serialized.publicKey)) !== lc(expected)) throw new HttpError(400, "session was not granted to the tendr agent key");
     db.prepare("INSERT INTO sessions (wallet, key_address, serialized, expiry, revoked, warned) VALUES (?,?,?,?,0,0) ON CONFLICT(wallet) DO UPDATE SET key_address=excluded.key_address, serialized=excluded.serialized, expiry=excluded.expiry, revoked=0, warned=0")
       .run(signer, lc(expected), JSON.stringify(body.serialized), Number(body.serialized.expiry));
     await alert(db, signer, "KeyGranted", signer, `tendr agent key active until ${new Date(Number(body.serialized.expiry) * 1000).toUTCString()}.`, body.txHash);
@@ -248,6 +252,20 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const r = db.prepare("SELECT r.*, p.label, p.owner FROM receipts r JOIN paylinks p ON p.id = r.paylink_id WHERE r.id = ?").get(req.params.id) as any;
     if (!r) throw new HttpError(404, "receipt not found");
     return { ...r, symbol: sym(r.token), display: fmt(r.amount), celoscan: celoscan(r.tx_hash) };
+  });
+
+  // ---- Textile proxy (D26): forwards a browser-signed keyless RFQ request; no secrets here ----
+  app.post("/api/textile/quote", async (req: any) => {
+    const b = req.body ?? {};
+    if (b.chainId !== 42220 || lc(b.sellToken ?? "") !== lc(TOKENS.USDT) || lc(b.buyToken ?? "") !== lc(TOKENS.cNGN)) throw new HttpError(400, "only USDT to cNGN on Celo");
+    const r = await fetch("https://api.textilecredit.com/v2/rfq/request", { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(75_000),
+      body: JSON.stringify({ chainId: 42220, sellToken: b.sellToken, buyToken: b.buyToken, sellAmount: String(b.sellAmount), taker: b.taker, takerProof: b.takerProof }) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  });
+  app.post("/api/textile/submit", async (req: any) => {
+    const b = req.body ?? {};
+    const r = await fetch(`https://api.textilecredit.com/v2/rfq/${encodeURIComponent(b.rfqId)}/submit`, { method: "POST", headers: { "content-type": "application/json", "X-Rfq-Claim": String(b.claimToken) }, body: JSON.stringify({ txHash: b.txHash }) });
+    return { status: r.status };
   });
 
   // ---- Telegram linking code (web app shows it; bot /start <code>) ----

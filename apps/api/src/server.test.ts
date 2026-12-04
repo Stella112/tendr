@@ -12,7 +12,7 @@ const garage = "0x207E55dD33425f49EDcF15BF39f9336dc59dD446";
 function setup(payOk = true) {
   const db = openDb(":memory:");
   const calls: string[] = [];
-  const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001",
+  const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001", sessionPublicKey: () => "0x04",
     pay: async () => { calls.push("pay"); return payOk ? { ok: true, txHash: `0x${"ab".repeat(32)}` } : { ok: false, code: "unknown", message: "0xa0a30653. Try again" }; },
     release: async () => ({ ok: true, txHash: `0x${"cd".repeat(32)}` }) };
   const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "mandates"

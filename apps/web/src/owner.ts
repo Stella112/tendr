@@ -1,0 +1,108 @@
+// Owner actions through the Altana SDK, signed in this browser with the owner's admin key (never sent anywhere).
+import { createClient, CELO, NATIVE_TOKEN, signerFromPrivateKey, serializeSession } from "@altananetwork/sdk";
+import { encodeFunctionData, erc20Abi, decodeEventLog, type Address, type Hex } from "viem";
+import { randomBytesHex } from "./rand";
+import { api, config, ownerKey, ownerAccount, ownerSigned, pc } from "./lib";
+
+export const C1_ABI = [
+  { type: "function", name: "createProject", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "contractor", type: "address" }, { name: "verifier", type: "address" }, { name: "amounts", type: "uint256[]" }, { name: "expiry", type: "uint64" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "createMandate", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "perPaymentCap", type: "uint128" }, { name: "periodCap", type: "uint128" }, { name: "periodLength", type: "uint64" }, { name: "expiry", type: "uint64" }, { name: "payees", type: "address[]" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "revokeProject", stateMutability: "nonpayable", inputs: [{ name: "id", type: "uint256" }], outputs: [] },
+  { type: "event", name: "ProjectCreated", inputs: [{ name: "id", type: "uint256", indexed: true }, { name: "wallet", type: "address", indexed: true }, { name: "token", type: "address", indexed: false }, { name: "contractor", type: "address", indexed: false }, { name: "verifier", type: "address", indexed: false }, { name: "amounts", type: "uint256[]", indexed: false }, { name: "expiry", type: "uint64", indexed: false }] },
+  { type: "event", name: "MandateCreated", inputs: [{ name: "id", type: "uint256", indexed: true }, { name: "wallet", type: "address", indexed: true }, { name: "token", type: "address", indexed: false }, { name: "perPaymentCap", type: "uint128", indexed: false }, { name: "periodCap", type: "uint128", indexed: false }, { name: "periodLength", type: "uint64", indexed: false }, { name: "expiry", type: "uint64", indexed: false }] },
+] as const;
+
+async function ctx() {
+  const k = ownerKey(); if (!k) throw new Error("set up your owner wallet first");
+  const c = await config();
+  const client = createClient({ chains: [CELO], appCode: c.code, agentIdentity: false });
+  const signer = signerFromPrivateKey(k);
+  const wallet = await client.createWallet({ signer });
+  return { client, signer, wallet, c };
+}
+async function exec(calls: { to: Address; data: Hex }[]) {
+  const { client, signer, wallet } = await ctx();
+  const r = await client.execute({ wallet, signer, calls, feeToken: NATIVE_TOKEN });
+  if (r.status !== "CONFIRMED" || !r.transactionHash) throw new Error(`Altana relay: ${r.status} (code ${r.statusCode ?? "?"}). Check you have CELO for fees.`);
+  return r.transactionHash;
+}
+async function createdId(tx: Hex, name: "ProjectCreated" | "MandateCreated") {
+  const c = await config(); const rc = await pc.getTransactionReceipt({ hash: tx });
+  for (const l of rc.logs) if (l.address.toLowerCase() === c.c1.toLowerCase()) {
+    try { const e = decodeEventLog({ abi: C1_ABI, ...l }) as any; if (e.eventName === name) return e.args.id as bigint; } catch { /* other event */ }
+  }
+  throw new Error("could not read the new id from the transaction");
+}
+
+export async function createProject(p: { name: string; contractor: Address; verifier: Address; amounts: bigint[]; days: number }) {
+  const c = await config(); const total = p.amounts.reduce((s, a) => s + a, 0n);
+  const expiry = BigInt(Math.floor(Date.now() / 1000) + p.days * 86400);
+  const tx = await exec([
+    { to: c.tokens.cNGN, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [c.c1, total] }) },
+    { to: c.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "createProject", args: [c.tokens.cNGN, p.contractor, p.verifier, p.amounts, expiry] }) },
+  ]);
+  const id = await createdId(tx, "ProjectCreated");
+  const r = await api("/api/projects", await ownerSigned("register-project", { c1Id: id.toString(), name: p.name, txHash: tx }));
+  return { ...r, tx };
+}
+
+export async function createMandate(p: { mode: "vehicle" | "shop"; label: string; operator: Address; payees: { address: Address; label: string }[]; perPayment: bigint; periodCap: bigint; period: "day" | "week"; threshold: bigint; days: number; budget: bigint }) {
+  const c = await config();
+  const expiry = BigInt(Math.floor(Date.now() / 1000) + p.days * 86400);
+  const tx = await exec([
+    { to: c.tokens.cNGN, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [c.c1, p.budget] }) },
+    { to: c.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "createMandate", args: [c.tokens.cNGN, p.perPayment, p.periodCap, p.period === "day" ? 86400n : 604800n, expiry, p.payees.map((x) => x.address)] }) },
+  ]);
+  const id = await createdId(tx, "MandateCreated");
+  const r = await api("/api/mandates", await ownerSigned("register-mandate", { c1Id: id.toString(), operator: p.operator, mode: p.mode, label: p.label, approvalThreshold: p.threshold.toString(), payees: p.payees }));
+  return { ...r, tx };
+}
+
+/** The agent key never leaves the server; the browser only needs its public key. */
+function agentSigner(address: Address, publicKey: Hex) {
+  return { type: "privateKey" as const, address, publicKey, signDigest: async () => { throw new Error("the agent signs on the server"); } };
+}
+
+export async function grantAgent(days: number) {
+  const { client, signer, wallet, c } = await ctx();
+  const k = await api(`/api/agent-key/${wallet.address}`);
+  const res = await client.grantSession({ wallet, signer, sessionSigner: agentSigner(k.sessionAddress, k.sessionPublicKey) as never,
+    expiry: Math.floor(Date.now() / 1000) + days * 86400, register: false, feeToken: NATIVE_TOKEN,
+    permissions: { calls: [{ to: c.c1, signature: "pay(uint256,address,uint256,bytes32)" }, { to: c.c1, signature: "releaseStage(uint256,uint256,bytes)" }], spend: [] } });
+  if (res.status !== "granted") throw new Error(`grant failed: ${JSON.stringify(res.legs)}`);
+  const tx = res.legs?.[0]?.transactionHash;
+  await api("/api/sessions", await ownerSigned("register-session", { serialized: serializeSession(res), txHash: tx }));
+  return tx;
+}
+
+export async function revokeAgent() {
+  const { client, signer, wallet } = await ctx();
+  const k = await api(`/api/agent-key/${wallet.address}`);
+  const session = { walletAddress: wallet.address, signer: agentSigner(k.sessionAddress, k.sessionPublicKey), publicKey: k.sessionPublicKey, permissions: {}, expiry: 0 };
+  const r: any = await client.revokeSession({ wallet, signer, session: session as never, feeToken: NATIVE_TOKEN });
+  if (r.status !== "revoked") throw new Error(`revoke failed: ${JSON.stringify(r.legs ?? r.status)}`);
+  await api("/api/sessions/revoked", await ownerSigned("session-revoked", { txHash: r.transactionHash }));
+  return r.transactionHash as Hex;
+}
+
+/** M1 funding: Textile keyless quote (taker = Altana wallet), then [approve, swap] in one Altana batch. */
+export async function quoteUsdtToCngn(sellAmount: bigint) {
+  const { wallet, c } = await ctx(); const acct = ownerAccount()!;
+  const nonce = randomBytesHex(32); const issuedAt = Date.now();
+  const signature = await acct.signTypedData({ domain: { name: "Textile Taker Control", version: "1", chainId: 42220 },
+    types: { TakerControl: [{ name: "taker", type: "address" }, { name: "chainId", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "issuedAt", type: "uint256" }] },
+    primaryType: "TakerControl", message: { taker: wallet.address, chainId: 42220n, nonce, issuedAt: BigInt(issuedAt) } });
+  const r = await api("/api/textile/quote", { chainId: 42220, sellToken: c.tokens.USDT, buyToken: c.tokens.cNGN, sellAmount: sellAmount.toString(), taker: wallet.address, takerProof: { nonce, issuedAt, signature } });
+  const d = r.body?.data;
+  if (r.status !== 200 || d?.status !== "quoted") throw new Error(`No quote from Textile: ${d?.reason ?? r.body?.error?.message ?? r.status}`);
+  const q = d.quote;
+  if (BigInt(q.takerPays) > sellAmount) throw new Error("quote asks for more than you chose");
+  if (q.reactor.toLowerCase() !== "0xa9aa0a64769cbed4d3b1ceb4df01cde915c235b3" || d.transactions.swap.to.toLowerCase() !== q.reactor.toLowerCase()) throw new Error("unexpected Textile contract");
+  return { rfqId: d.rfqId as string, claimToken: d.claimToken as string, buyAmount: BigInt(q.buyAmount), fee: BigInt(q.feeAmount), expiresAt: Date.parse(q.expiresAt), approval: d.transactions.approval, swap: d.transactions.swap };
+}
+export async function executeSwap(q: Awaited<ReturnType<typeof quoteUsdtToCngn>>) {
+  if (Date.now() > q.expiresAt - 3000) throw new Error("quote expired; get a new one");
+  const tx = await exec([{ to: q.approval.to, data: q.approval.data }, { to: q.swap.to, data: q.swap.data }]);
+  await api("/api/textile/submit", { rfqId: q.rfqId, claimToken: q.claimToken, txHash: tx }).catch(() => null);
+  return tx;
+}
