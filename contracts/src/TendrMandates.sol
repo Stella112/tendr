@@ -3,14 +3,49 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 /// @title tendr mandates (C1)
 /// @notice Pays only allowlisted payees, inside per-payment and period caps, before expiry.
 /// The caller is the owner's Altana wallet (the agent acts through a session key that may only call `pay`).
 /// Tokens never sit here: `pay` pulls from the wallet against an approval the owner sets.
 /// No upgradeability, no admin, no fee.
-contract TendrMandates {
+contract TendrMandates is EIP712("tendr", "1") {
     using SafeERC20 for IERC20;
+
+    // ---- M1 project stages ----
+    bytes32 public constant STAGE_TYPEHASH =
+        keccak256("StageConfirmation(uint256 projectId,uint256 stageIndex,address contractor,uint256 amount)");
+
+    struct Project {
+        address wallet;
+        IERC20 token;
+        address contractor;
+        address verifier;
+        uint64 expiry;
+        uint32 nextStage;
+        bool held;
+        bool revoked;
+    }
+
+    uint256 public projectCount;
+    mapping(uint256 => Project) public projects;
+    mapping(uint256 => uint256[]) internal _stageAmounts;
+
+    event ProjectCreated(uint256 indexed id, address indexed wallet, address token, address contractor, address verifier, uint256[] amounts, uint64 expiry);
+    event StageReleased(uint256 indexed id, uint256 indexed stageIndex, address contractor, uint256 amount);
+    event ProjectHeld(uint256 indexed id, bool held);
+    event ProjectRevoked(uint256 indexed id);
+
+    error NotProjectWallet();
+    error UnknownProject();
+    error ProjectHeldErr();
+    error ProjectRevokedErr();
+    error ProjectExpired();
+    error NotNextStage();
+    error WrongSigner();
+    error NoStagesLeft();
 
     struct Mandate {
         address wallet;
@@ -128,5 +163,58 @@ contract TendrMandates {
         if (payee == address(0)) revert BadConfig();
         isPayee[id][payee] = allowed;
         emit PayeeSet(id, payee, allowed);
+    }
+
+    // ---- M1 projects ----
+
+    modifier onlyProjectWallet(uint256 id) {
+        if (projects[id].wallet == address(0)) revert UnknownProject();
+        if (msg.sender != projects[id].wallet) revert NotProjectWallet();
+        _;
+    }
+
+    /// @notice The wallet fixes the contractor, the verifier and 2-4 stage amounts. They cannot change later.
+    function createProject(IERC20 token, address contractor, address verifier, uint256[] calldata amounts, uint64 expiry)
+        external returns (uint256 id)
+    {
+        if (address(token) == address(0) || contractor == address(0) || verifier == address(0) || contractor == verifier
+            || amounts.length < 2 || amounts.length > 4 || expiry <= block.timestamp) revert BadConfig();
+        for (uint256 i; i < amounts.length; ++i) if (amounts[i] == 0) revert BadConfig();
+        id = ++projectCount;
+        projects[id] = Project(msg.sender, token, contractor, verifier, expiry, 0, false, false);
+        _stageAmounts[id] = amounts;
+        emit ProjectCreated(id, msg.sender, address(token), contractor, verifier, amounts, expiry);
+    }
+
+    function stageAmounts(uint256 id) external view returns (uint256[] memory) { return _stageAmounts[id]; }
+
+    function stageDigest(uint256 id, uint256 stageIndex) public view returns (bytes32) {
+        Project memory p = projects[id];
+        return _hashTypedDataV4(keccak256(abi.encode(STAGE_TYPEHASH, id, stageIndex, p.contractor, _stageAmounts[id][stageIndex])));
+    }
+
+    /// @notice Pays the next stage to the registered contractor, once, only with the registered verifier's signature.
+    function releaseStage(uint256 id, uint256 stageIndex, bytes calldata verifierSig) external onlyProjectWallet(id) {
+        Project storage p = projects[id];
+        if (p.revoked) revert ProjectRevokedErr();
+        if (p.held) revert ProjectHeldErr();
+        if (block.timestamp >= p.expiry) revert ProjectExpired();
+        if (p.nextStage >= _stageAmounts[id].length) revert NoStagesLeft();
+        if (stageIndex != p.nextStage) revert NotNextStage();
+        if (ECDSA.recover(stageDigest(id, stageIndex), verifierSig) != p.verifier) revert WrongSigner();
+        uint256 amount = _stageAmounts[id][stageIndex];
+        p.nextStage = uint32(stageIndex + 1);
+        emit StageReleased(id, stageIndex, p.contractor, amount);
+        p.token.safeTransferFrom(p.wallet, p.contractor, amount);
+    }
+
+    function setHold(uint256 id, bool held) external onlyProjectWallet(id) {
+        projects[id].held = held;
+        emit ProjectHeld(id, held);
+    }
+
+    function revokeProject(uint256 id) external onlyProjectWallet(id) {
+        projects[id].revoked = true;
+        emit ProjectRevoked(id);
     }
 }
