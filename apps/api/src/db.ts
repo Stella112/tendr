@@ -35,6 +35,9 @@ export function openDb(path: string) {
     CREATE TABLE IF NOT EXISTS refunds (id TEXT PRIMARY KEY, owner TEXT NOT NULL, receipt_id TEXT NOT NULL, payer TEXT NOT NULL, amount TEXT NOT NULL, token TEXT NOT NULL,
       reason TEXT NOT NULL, requested_by TEXT NOT NULL, state TEXT NOT NULL, tx_hash TEXT, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS reserves (owner TEXT NOT NULL, token TEXT NOT NULL, name TEXT NOT NULL, amount TEXT NOT NULL, mandate_id TEXT, PRIMARY KEY (owner, token, name));
+    CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, restock_at INTEGER NOT NULL, sell_price TEXT, warned INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS stock_moves (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, owner TEXT NOT NULL, kind TEXT NOT NULL, qty INTEGER NOT NULL,
+      unit_cost TEXT, supplier TEXT, price TEXT, by TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `);
   // Columns added after launch: add them to an existing database, ignore if already there.

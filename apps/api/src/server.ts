@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { onHand, reconcile, supplierPrices, type Move } from "./inventory";
 import { buildDraft, claudeReader, MEDIA, type Reader } from "./drafts";
 import "dotenv/config";
 import Fastify from "fastify";
@@ -347,6 +348,56 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
         surplus: bal === null ? null : surplus(bal, rs, st).toString() });
     }
     return out;
+  });
+
+  // ---- Stock (shop): entries, sales, counts, restock alerts, supplier prices, takings check ----
+  const movesOf = (owner: string) => db.prepare("SELECT item_id, kind, qty, unit_cost, supplier, price, at FROM stock_moves WHERE owner = ? ORDER BY id").all(owner) as Move[];
+  const units = (v: unknown, name: string) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 1e9) throw new HttpError(400, `${name} must be a whole number, 0 or more`); return n; };
+  const money = (v: unknown, name: string) => { try { const b = BigInt(String(v)); if (b < 0n) throw 0; return b.toString(); } catch { throw new HttpError(400, `${name} is not a valid amount`); } };
+  app.post("/api/items", async (req: any) => {
+    const { signer, body } = await auth("create-item", req);
+    const name = String(body.name ?? "").trim().slice(0, 60); if (!name) throw new HttpError(400, "give the item a name");
+    const id = `it_${randomUUID().slice(0, 8)}`;
+    db.prepare("INSERT INTO items (id, owner, name, unit, restock_at, sell_price) VALUES (?,?,?,?,?,?)")
+      .run(id, signer, name, String(body.unit ?? "pcs").slice(0, 20), units(body.restockAt ?? 0, "restock level"), body.sellPrice ? money(body.sellPrice, "selling price") : null);
+    return { id };
+  });
+  app.post("/api/stock", async (req: any) => {
+    const { signer, body } = await auth("stock-move", req);
+    const it = db.prepare("SELECT * FROM items WHERE id = ?").get(String(body.itemId)) as any; if (!it) throw new HttpError(404, "item not found");
+    if (signer !== it.owner && !isStaffOf(it.owner, signer)) throw new HttpError(403, "only the owner or their shop staff can record stock");
+    const now = Math.floor(Date.now() / 1000); const moves = movesOf(it.owner); const level = onHand(moves, it.id);
+    const kind = body.kind; let qty = units(body.qty, "quantity"); let unitCost = null, supplier = null, price = null;
+    if (kind === "in") {
+      if (qty === 0) throw new HttpError(400, "quantity must be more than 0");
+      unitCost = money(body.unitCost, "cost per unit"); supplier = String(body.supplier ?? "").trim().slice(0, 60); if (!supplier) throw new HttpError(400, "name the supplier");
+    } else if (kind === "sale") {
+      if (qty === 0) throw new HttpError(400, "quantity must be more than 0");
+      if (qty > level) throw new HttpError(400, `only ${level} ${it.unit} in stock; record the stock that came in first, or count it`);
+      price = body.price != null && body.price !== "" ? money(body.price, "price") : it.sell_price; if (!price) throw new HttpError(400, "set a price");
+    } else if (kind === "count") qty = qty - level; // store the correction
+    else throw new HttpError(400, "kind must be in, sale or count");
+    db.prepare("INSERT INTO stock_moves (item_id, owner, kind, qty, unit_cost, supplier, price, by, at) VALUES (?,?,?,?,?,?,?,?,?)").run(it.id, it.owner, kind, qty, unitCost, supplier, price, signer, now);
+    const after = level + (kind === "sale" ? -qty : qty);
+    if (kind === "count" && qty !== 0) await alert(db, it.owner, "StockCountDiffers", it.id, `${it.name}: counted ${after} ${it.unit}, records said ${level}. Difference ${qty > 0 ? "+" : ""}${qty}.`);
+    if (after <= it.restock_at && !it.warned) {
+      const best = supplierPrices(movesOf(it.owner), it.id)[0];
+      await alert(db, it.owner, "Restock", it.id, `Restock ${it.name}: ${after} ${it.unit} left (your level is ${it.restock_at}).${best ? ` Cheapest recent supplier: ${best.supplier} at ${fmt(best.unitCost.toString())} cNGN each.` : ""}`);
+      db.prepare("UPDATE items SET warned = 1 WHERE id = ?").run(it.id);
+    } else if (after > it.restock_at && it.warned) db.prepare("UPDATE items SET warned = 0 WHERE id = ?").run(it.id);
+    return { ok: true, onHand: after };
+  });
+  app.get("/api/owner/:wallet/stock", async (req: any) => {
+    const w = lc(addr(req.params.wallet, "wallet")); const period = ["day", "week", "month"].includes(req.query.period) ? req.query.period : "week";
+    const now = Math.floor(Date.now() / 1000); const from = periodStart(period, now); const moves = movesOf(w);
+    const items = (db.prepare("SELECT id, name, unit, restock_at, sell_price FROM items WHERE owner = ? ORDER BY rowid").all(w) as any[]).map((it) => {
+      const level = onHand(moves, it.id);
+      return { ...it, onHand: level, low: level <= it.restock_at, suppliers: supplierPrices(moves, it.id).map((p) => ({ supplier: p.supplier, unitCost: p.unitCost.toString(), at: p.at })) };
+    });
+    const takings = (db.prepare(`SELECT r.amount FROM receipts r JOIN paylinks p ON p.id = r.paylink_id WHERE p.owner = ? AND lower(r.token) = ? AND r.block_time >= ? AND r.block_time < ?
+      AND p.id NOT IN (SELECT paylink_id FROM agreements) AND p.id NOT IN (SELECT paylink_id FROM credits)`).all(w, TOKENS.cNGN.toLowerCase(), from, now + 1) as any[]).reduce((s, r) => s + BigInt(r.amount), 0n);
+    const rc = reconcile(moves, takings, from, now + 1);
+    return { period, items, recordedSales: rc.recordedSales.toString(), takings: rc.takings.toString(), difference: rc.difference.toString() };
   });
 
   // ---- Credit sales and refunds (shop) ----

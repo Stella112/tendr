@@ -77,7 +77,7 @@ function Dashboard() {
     <nav><a className="btn" href="#/new/project">New project</a><a className="btn" href="#/new/vehicle">Vehicle</a><a className="btn" href="#/new/shop">Shop</a></nav>
     <nav><a className="btn secondary" href="#/fund">Fund: USDT → cNGN</a><a className="btn secondary" href="#/new/paylink">New pay link</a></nav>
     <nav><a className="btn secondary" href="#/new/agreement">Hire-purchase / rental</a><a className="btn secondary" href="#/report">Money in and out</a></nav>
-    <nav><a className="btn secondary" href="#/shop">Shop credit and refunds</a><a className="btn secondary" href="#/reserves">Protect money</a></nav>
+    <nav><a className="btn secondary" href="#/shop">Shop credit and refunds</a><a className="btn secondary" href="#/reserves">Protect money</a><a className="btn secondary" href={`#/stock/${ownerAccount()?.address}`}>Stock</a></nav>
     <div className="card">
       <h2>Agent key</h2>
       {s && !s.revoked ? <p>Active until {new Date(s.expiry * 1000).toLocaleString()}</p> : <p className="mut">{s?.revoked ? "Revoked." : "Not granted yet."} The agent can only call tendr's payment contract, never move tokens directly.</p>}
@@ -316,6 +316,43 @@ function StaffPage({ owner }: { owner: string }) {
 }
 
 
+function StockPage({ owner }: { owner: string }) {
+  const isOwner = ownerAccount()?.address.toLowerCase() === owner?.toLowerCase();
+  const sign = (action: string, body: unknown) => isOwner ? ownerSigned(action, body) : phoneSigned(action, body);
+  const [period, setPeriod] = useState("week");
+  const { d, err, reload } = useLoad(() => api(`/api/owner/${owner}/stock?period=${period}`), [owner, period]);
+  const [ni, setNi] = useState({ name: "", unit: "pcs", restock: "", price: "" }); const [m, setM] = useState({ itemId: "", kind: "sale", qty: "", cost: "", supplier: "", price: "" });
+  const a = useAction<any>(); const b = useAction<any>();
+  const item = d?.items.find((i: any) => i.id === m.itemId);
+  return <>{d && <div className="card"><h1>Stock</h1>
+      {!d.items.length && <p className="mut">No items yet.</p>}
+      {d.items.map((i: any) => <div key={i.id} className="card"><div className="row"><b>{i.name}</b><span className="pill">{i.onHand} {i.unit}{i.low ? " · restock" : ""}</span></div>
+        {i.suppliers.map((s: any, k: number) => <div key={s.supplier} className="row"><span className="mut">{k === 0 && i.suppliers.length > 1 ? "Cheapest: " : ""}{s.supplier}</span><span>{fmt(s.unitCost)} cNGN each</span></div>)}</div>)}
+      <h2>Sales against takings</h2>
+      <label>Period</label><select value={period} onChange={(e) => setPeriod(e.target.value)}><option value="day">Today</option><option value="week">This week</option><option value="month">This month</option></select>
+      <div className="row"><span>Sales recorded by staff</span><b>{fmt(d.recordedSales)} cNGN</b></div>
+      <div className="row"><span>Takings confirmed onchain (shop pay links)</span><b>{fmt(d.takings)} cNGN</b></div>
+      <div className="row"><span>Difference</span><b>{d.difference.startsWith("-") ? "-" + fmt(d.difference.slice(1)) : fmt(d.difference)} cNGN</b></div>
+      <p className="mut">tendr can't see cash or bank transfers, so a gap can be cash sales. It is a prompt to ask, not proof of loss.</p></div>}
+    {d && !!d.items.length && <div className="card"><h1>Record stock</h1>
+      <label>Item</label><select value={m.itemId} onChange={(e) => setM({ ...m, itemId: e.target.value })}><option value="">Choose…</option>{d.items.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
+      <label>What happened</label><select value={m.kind} onChange={(e) => setM({ ...m, kind: e.target.value })}><option value="sale">Sold</option><option value="in">Stock came in</option><option value="count">I counted it</option></select>
+      <Field label={m.kind === "count" ? `How many are there now${item ? ` (${item.unit})` : ""}` : `Quantity${item ? ` (${item.unit})` : ""}`} value={m.qty} set={(v) => setM({ ...m, qty: v })} type="number" />
+      {m.kind === "in" && <><Field label="Supplier" value={m.supplier} set={(v) => setM({ ...m, supplier: v })} /><Field label="Cost per unit (cNGN)" value={m.cost} set={(v) => setM({ ...m, cost: v })} type="number" /></>}
+      {m.kind === "sale" && <Field label={`Price per unit (cNGN)${item?.sell_price ? `, usual ${fmt(item.sell_price)}` : ""}`} value={m.price} set={(v) => setM({ ...m, price: v })} type="number" />}
+      <button disabled={a.busy || !m.itemId || m.qty === ""} onClick={() => a.run(async () => { const r = await api("/api/stock", await sign("stock-move", { itemId: m.itemId, kind: m.kind, qty: Number(m.qty),
+        ...(m.kind === "in" ? { supplier: m.supplier, unitCost: parse6(m.cost).toString() } : {}), ...(m.kind === "sale" && m.price ? { price: parse6(m.price).toString() } : {}) })); reload(); return r; })}>{a.busy ? "Saving…" : "Save"}</button>
+      {a.res && <Ok>Saved. {a.res.onHand} left.</Ok>}<Err m={a.err} /></div>}
+    {isOwner && <div className="card"><h1>Add an item</h1>
+      <Field label="Name" value={ni.name} set={(v) => setNi({ ...ni, name: v })} ph="Rice 50kg" />
+      <Field label="Unit" value={ni.unit} set={(v) => setNi({ ...ni, unit: v })} ph="bags" />
+      <Field label="Alert me when stock is at or below" value={ni.restock} set={(v) => setNi({ ...ni, restock: v })} type="number" />
+      <Field label="Usual selling price (cNGN, optional)" value={ni.price} set={(v) => setNi({ ...ni, price: v })} type="number" />
+      <button className="secondary" disabled={b.busy || !ni.name} onClick={() => b.run(async () => { const r = await api("/api/items", await ownerSigned("create-item", { name: ni.name, unit: ni.unit, restockAt: Number(ni.restock) || 0, sellPrice: ni.price ? parse6(ni.price).toString() : undefined })); reload(); return r; })}>Add item</button>
+      <p className="mut">Staff page: <code>{location.origin}/#/stock/{owner}</code></p><Err m={b.err} /></div>}
+    <Err m={err} /></>;
+}
+
 function ReservesPage() {
   const acct = ownerAccount();
   const { d, err, reload } = useLoad(async () => acct ? Promise.all([api(`/api/owner/${acct.address}/allocation`), api(`/api/owner/${acct.address}`)]) : null, []);
@@ -436,6 +473,7 @@ function App() {
   else if (p0 === "report") page = <ReportPage />;
   else if (p0 === "staff") page = <StaffPage owner={p1} />;
   else if (p0 === "shop") page = <ShopPage />;
+  else if (p0 === "stock") page = <StockPage owner={p1} />;
   else if (p0 === "reserves") page = <ReservesPage />;
   else if (p0 === "fund") page = <Fund />;
   else if (p0 === "mandate") page = <MandateView id={p1} />;

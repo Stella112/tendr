@@ -188,4 +188,22 @@ describe("api", () => {
     const off = setup();
     expect((await off.app.inject({ method: "GET", url: "/api/features" })).json()).toEqual({ invoicePhoto: false });
   });
+  it("stock: owner adds an item, staff record stock and sales, restock and count alerts fire, sales compared with takings", async () => {
+    const { app, db } = setup();
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "shop", payees: [] }) });
+    const { id } = (await app.inject({ method: "POST", url: "/api/items", payload: await sg(owner, "create-item", { name: "Rice 50kg", unit: "bags", restockAt: 3, sellPrice: "60000000" }) })).json();
+    const move = async (a: typeof owner, b: any) => app.inject({ method: "POST", url: "/api/stock", payload: await sg(a, "stock-move", { itemId: id, ...b }) });
+    expect((await move(privateKeyToAccount(generatePrivateKey()), { kind: "in", qty: 5, unitCost: "50000000", supplier: "Ade" })).statusCode).toBe(403);
+    expect((await move(operator, { kind: "in", qty: 5, unitCost: "50000000", supplier: "Ade" })).json().onHand).toBe(5);
+    expect((await move(operator, { kind: "sale", qty: 9 })).statusCode).toBe(400);
+    expect((await move(operator, { kind: "sale", qty: 2 })).json().onHand).toBe(3);
+    expect((await move(operator, { kind: "count", qty: 2 })).json().onHand).toBe(2);
+    const kinds = (db.prepare("SELECT kind FROM events").all() as any[]).map((e) => e.kind);
+    expect(kinds.filter((k) => k === "Restock")).toHaveLength(1);
+    expect(kinds).toContain("StockCountDiffers");
+    const v = (await app.inject({ method: "GET", url: `/api/owner/${owner.address}/stock` })).json();
+    expect(v.items[0]).toMatchObject({ onHand: 2, low: true, suppliers: [{ supplier: "Ade", unitCost: "50000000" }] });
+    expect(v).toMatchObject({ recordedSales: "120000000", takings: "0", difference: "-120000000" });
+  });
 });

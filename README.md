@@ -44,8 +44,8 @@ payers / operators / contractors / verifiers: their own wallet (MiniPay or any i
 ```
 
 - `contracts/`: C1 `TendrMandates.sol` (Foundry, OpenZeppelin ECDSA/EIP-712). 30 Foundry tests: double release, wrong caller, wrong signer, unlisted payee, over per-payment cap, over period cap, paused, replay on another mandate, expired.
-- `apps/api`: Fastify API, mandate engine (C5), pay links and receipts, Telegram bot (grammY), SQLite (`node:sqlite`). 30 Vitest tests.
-- `apps/web`: Vite + React, mobile-first. Pages: owner dashboard, new project/vehicle/shop, fund, pay link, operator, contractor claim, verifier confirm, pay, receipt.
+- `apps/api`: Fastify API, mandate engine (C5), pay links and receipts, Telegram bot (grammY), SQLite (`node:sqlite`). 67 Vitest tests.
+- `apps/web`: Vite + React, mobile-first. Pages: owner dashboard, new project/vehicle/shop, fund, pay link, operator, contractor claim, verifier confirm, pay, receipt, agreements, report, shop credit and refunds, staff, protected money, stock.
 - `packages/chain`: viem client, attribution tag helpers. `packages/altana`: session grant/pay/revoke. `packages/textile`: keyless RFQ quote and checks.
 - `scripts/`: one spike per verification gate, plus `evidence.ts`.
 
@@ -91,18 +91,19 @@ A non-technical walkthrough is in [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md)
 - tendr only sees payments made through its own pay links. It cannot see cash or bank transfers.
 - Not built: custody, fiat on- and off-ramps, KYC, disputes beyond hold and revoke, multi-contractor projects (`docs/BACKLOG.md`).
 
-## Vision (not built yet)
+## Also built, on the same engine
 
-Everything in this section is future work. None of it exists in the code today.
+Each of these was added after the three modes and is covered by tests (`docs/PROGRESS.md`, `docs/DECISIONS.md` D32 to D38). None of them moves money outside the limits above.
 
-tendr's long-term aim is to be the financial operating system for things people own but don't run themselves: shops, vehicles, boats, rental property, equipment. The same engine of owner-set limits, enforced onchain, would extend to:
+- **Rental, revenue-share and hire-purchase agreements** over pay links. The operator confirms the exact terms with a signature. tendr shows financial progress only (paid, arrears, percent), which is not a transfer of legal ownership.
+- **Ledger and reports:** money in and out through tendr by day, week or month, per asset, project or shop, plus a daily Telegram summary.
+- **Invoices on payment requests:** required by default. The amount must match, the same invoice can't be paid twice, and unusual amounts (more than twice the payee's usual) wait for the owner.
+- **Invoice photo to draft request:** an AI model reads the photo and fills in the form; it never decides or pays. This is off unless the server has `ANTHROPIC_API_KEY`, and it has not yet been tested against the live model.
+- **Shop credit and refunds:** per-staff credit limits, a repay link for each credit, and refunds only against a payment tendr confirmed onchain, back to the same payer, approved and paid by the owner.
+- **Protected money:** named reserves (for example restocking or emergency) and unreleased project stages. The agent can't pay from either, and the server checks the wallet balance onchain before every agent payment.
+- **Stock:** items, stock in with supplier prices, sales, counts, restock alerts, and recorded sales against takings confirmed onchain.
 
-- **Shops:** matching recorded sales to payments and stock, credit and refund permissions, keeping restocking and operating money aside before any surplus can be withdrawn or converted to USDT, and simple income and expense reports.
-- **Vehicles and assets:** rental, revenue-share and hire-purchase agreements that both sides confirm, repayment progress (financial progress only, not a transfer of legal ownership), maintenance reserves, security deposits and refunds, and a portable payment history an operator can show others.
-- **Invoices:** reading an invoice from a photo or voice note to *prepare* a payment request. Any model would only draft; deterministic rules and onchain limits would still decide and pay.
-- **Channels:** WhatsApp alerts and commands beyond the shareable receipt link.
-
-Not planned as part of this hackathon entry: Agent Vault, bank-alert verification (tendr can't see bank transfers or cash), and autonomous restocking.
+Not built: voice notes, converting surplus back to USDT (the cNGN to USDT Textile direction is unverified), automatic restock orders, WhatsApp beyond receipt links, bank-alert checking (tendr can't see bank transfers or cash), Agent Vault.
 
 ## Threat model
 
