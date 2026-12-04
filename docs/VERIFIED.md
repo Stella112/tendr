@@ -193,3 +193,8 @@ Check against tendr (evidence above in this file):
 | Revoke tx and agent stopped | MET onchain; demo video NOT yet recorded | revoke `0xf899433c…e98f`, next agent pay refused ("Key hash … is unknown") |
 | ERC-8004 identity | MET | agentId 10243, `0xc2364719…72a2` |
 Altana wallet for XP (registered on the Keystore): `0xeE74ba886b522bC62415476B9A9B3363C925ef9A`.
+
+## V15. Textile cNGN -> USDT (2026-12-05)
+- Docs (https://fx-docs.textilecredit.com/, read 2026-12-05): Celo row of "Live corridors today" lists "cNGN ↔ USDT"; RFQ takes `sellToken`/`buyToken` forming "an enabled RFQ corridor"; minimum is "the corridor's dollar floor (default $1 ...)". No one-way statement.
+- Live (no transaction): `POST /v2/rfq/preview` sell cNGN `0xF682…a4f` buy USDT `0x4806…D5e` on 42220: 491 cNGN -> 0.338107 USDT; 1500 cNGN -> 1.032913 USDT (status "preview"). `GET /v2/rfq/levels?chainId=42220` cNGN->USDT `minSellAmount` 1450510000 (1450.51 cNGN).
+- Mainnet swap in this direction: NOT yet done (test wallet holds 491 cNGN, below the minimum). Status: OPEN until a mined, tagged swap is recorded.

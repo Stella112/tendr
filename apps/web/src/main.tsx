@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
 import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAccount, ownerKey, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
-import { createMandate, createProject, executeSwap, grantAgent, payRefund, quoteUsdtToCngn, revokeAgent } from "./owner";
+import { createMandate, createProject, executeSwap, grantAgent, payRefund, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/Stella112/tendr/issues/new";
 
@@ -371,6 +371,21 @@ function AutoOrder({ item, owner, done }: { item: any; owner: string; done: () =
     {a.res && <Ok>{a.res.auto ? `Saved. Each order: ${fmt(a.res.orderTotal)} cNGN.` : "Turned off."}</Ok>}<Err m={a.err} /></div>;
 }
 
+const MIN_CNGN = 1_450_510_000n; // Textile /v2/rfq/levels minSellAmount for cNGN to USDT, read 2026-12-05 (V15); the quote re-checks it
+function ConvertSurplus({ surplus, done }: { surplus: bigint; done: () => void }) {
+  const [amt, setAmt] = useState(""); const q = useAction<any>(); const s = useAction<string>();
+  const want = amt ? parse6(amt) : 0n; const left = q.res ? Math.max(0, Math.round((q.res.expiresAt - Date.now()) / 1000)) : 0;
+  const [, tick] = useState(0); useEffect(() => { if (!q.res) return; const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, [q.res]);
+  const problem = !amt ? "" : want > surplus ? "That is more than your surplus. Protected money and unreleased stages stay in cNGN." : want < MIN_CNGN ? `Textile's minimum is ${fmt(MIN_CNGN)} cNGN (about $1).` : "";
+  return <div className="card"><h2>Convert surplus to USDT</h2><p className="mut">Only surplus can be converted here. Textile FX swaps it in one tagged transaction from your wallet.</p>
+    <Field label={`Amount (cNGN), up to ${fmt(surplus)}`} value={amt} set={(v) => { setAmt(v); q.setRes(null); }} type="number" />
+    {problem && <p className="err">{problem}</p>}
+    <button className="secondary" disabled={q.busy || !amt || !!problem} onClick={() => { s.setRes(null); q.run(() => quoteCngnToUsdt(want)); }}>{q.busy ? "Getting quote…" : "Get quote"}</button>
+    {q.res && !s.res && <div className="card"><div className="row"><span>You get</span><b>{fmt(q.res.buyAmount)} USDT</b></div><div className="row"><span>Fee (in cNGN)</span><span>{fmt(q.res.fee)}</span></div><p className="mut">Quote valid for {left}s.</p>
+      <button disabled={s.busy || left <= 3} onClick={() => s.run(async () => { const tx = await executeSwap(q.res); await api("/api/alerts/funded", await ownerSigned("funded", { text: `Surplus converted: ${amt} cNGN → ${fmt(q.res.buyAmount)} USDT`, txHash: tx })); done(); return tx; })}>{s.busy ? "Converting…" : "Convert now"}</button></div>}
+    {s.res && <Ok>Converted. <Tx h={s.res} /></Ok>}<Err m={q.err || s.err} /></div>;
+}
+
 function ReservesPage() {
   const acct = ownerAccount();
   const { d, err, reload } = useLoad(async () => acct ? Promise.all([api(`/api/owner/${acct.address}/allocation`), api(`/api/owner/${acct.address}`)]) : null, []);
@@ -383,7 +398,8 @@ function ReservesPage() {
       <div className="row"><span>In your wallet</span><b>{t.balance === null ? "?" : fmt(t.balance)}</b></div>
       {t.reserves.map((r: any) => <div key={r.name} className="row"><span>Protected: {r.name}{r.mandateId ? ` (for ${r.mandateId})` : ""}</span><span>{fmt(r.amount)}</span></div>)}
       {t.stageMoney !== "0" && <div className="row"><span>Protected: project stages not yet released</span><span>{fmt(t.stageMoney)}</span></div>}
-      <div className="row"><span>Available surplus</span><b>{t.surplus === null ? "?" : fmt(t.surplus)}</b></div></div>)}
+      <div className="row"><span>Available surplus</span><b>{t.surplus === null ? "?" : fmt(t.surplus)}</b></div>
+      {t.symbol === "cNGN" && t.surplus !== null && <ConvertSurplus surplus={BigInt(t.surplus)} done={reload} />}</div>)}
     <div className="card"><h1>Protect money (cNGN)</h1>
       <p className="mut">The agent never pays from protected money. A reserve can be given to one mandate (for example restocking to your supplier wallet), and only that mandate may spend it. You can still move your own money yourself.</p>
       {rows?.map((r, i) => <div key={i} className="card">

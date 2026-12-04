@@ -86,13 +86,16 @@ export async function revokeAgent() {
 }
 
 /** M1 funding: Textile keyless quote (taker = Altana wallet), then [approve, swap] in one Altana batch. */
-export async function quoteUsdtToCngn(sellAmount: bigint) {
+export const quoteUsdtToCngn = (sellAmount: bigint) => quoteSwap("USDT", "cNGN", sellAmount);
+/** Surplus conversion (D42): cNGN back to USDT, same keyless flow, same checks. */
+export const quoteCngnToUsdt = (sellAmount: bigint) => quoteSwap("cNGN", "USDT", sellAmount);
+async function quoteSwap(sell: "USDT" | "cNGN", buy: "USDT" | "cNGN", sellAmount: bigint) {
   const { wallet, c } = await ctx(); const acct = ownerAccount()!;
   const nonce = randomBytesHex(32); const issuedAt = Date.now();
   const signature = await acct.signTypedData({ domain: { name: "Textile Taker Control", version: "1", chainId: 42220 },
     types: { TakerControl: [{ name: "taker", type: "address" }, { name: "chainId", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "issuedAt", type: "uint256" }] },
     primaryType: "TakerControl", message: { taker: wallet.address, chainId: 42220n, nonce, issuedAt: BigInt(issuedAt) } });
-  const r = await api("/api/textile/quote", { chainId: 42220, sellToken: c.tokens.USDT, buyToken: c.tokens.cNGN, sellAmount: sellAmount.toString(), taker: wallet.address, takerProof: { nonce, issuedAt, signature } });
+  const r = await api("/api/textile/quote", { chainId: 42220, sellToken: c.tokens[sell], buyToken: c.tokens[buy], sellAmount: sellAmount.toString(), taker: wallet.address, takerProof: { nonce, issuedAt, signature } });
   const d = r.body?.data;
   if (r.status !== 200 || d?.status !== "quoted") throw new Error(`No quote from Textile: ${d?.reason ?? r.body?.error?.message ?? r.status}`);
   const q = d.quote;

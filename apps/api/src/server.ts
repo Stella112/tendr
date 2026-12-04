@@ -579,7 +579,8 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   // ---- Textile proxy (D26): forwards a browser-signed keyless RFQ request; no secrets here ----
   app.post("/api/textile/quote", async (req: any) => {
     const b = req.body ?? {};
-    if (b.chainId !== 42220 || lc(b.sellToken ?? "") !== lc(TOKENS.USDT) || lc(b.buyToken ?? "") !== lc(TOKENS.cNGN)) throw new HttpError(400, "only USDT to cNGN on Celo");
+    const pair = `${lc(b.sellToken ?? "")}>${lc(b.buyToken ?? "")}`;
+    if (b.chainId !== 42220 || ![`${lc(TOKENS.USDT)}>${lc(TOKENS.cNGN)}`, `${lc(TOKENS.cNGN)}>${lc(TOKENS.USDT)}`].includes(pair)) throw new HttpError(400, "only USDT and cNGN on Celo");
     const r = await fetch("https://api.textilecredit.com/v2/rfq/request", { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(75_000),
       body: JSON.stringify({ chainId: 42220, sellToken: b.sellToken, buyToken: b.buyToken, sellAmount: String(b.sellAmount), taker: b.taker, takerProof: b.takerProof }) });
     return { status: r.status, body: await r.json().catch(() => null) };
