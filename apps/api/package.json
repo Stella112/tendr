@@ -1,0 +1,14 @@
+{
+  "name": "@tendr/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}
