@@ -1,0 +1,11 @@
+# DECISIONS.md
+
+| # | Date (UTC) | Decision | Why | Reversible |
+|---|---|---|---|---|
+| D1 | 2026-12-04 | Repo initialised locally with git (branch `main`). No GitHub repo created: making a public repo is Maris's call. | Outward-facing action. | yes |
+| D2 | 2026-12-04 | Textile used **keyless** (wallet-only, taker proof). No `TEXTILE_API_KEY`, no `includeAttribution`. | Docs: keyless callers get no Textile tag, so our tag is the only one. | yes |
+| D3 | 2026-12-04 | Tag Altana transactions with Altana's `appCode` option, not a hand-appended suffix. | Documented path; manual suffix through the relay is undocumented. Spike V7 must confirm. | yes |
+| D4 | 2026-12-04 | `tagCalldata` refuses to tag calldata that already carries an ERC-8021 tag. | Textile docs: indexers read only the last tag. | yes |
+| D5 | 2026-12-04 | Mandate engine will track period spend itself. | Altana documents no read for remaining session cap. | yes |
+| D6 | 2026-12-04 | Pinned exact versions (`pnpm add -E`). | CLAUDE.md §3.A.3. | yes |
+| D7 | 2026-12-04 | Provisional: C1 policy contract likely needed (Altana `calls` restricts contracts, not recipients). Final only after spike V5/V6. | Gate G1. | yes |

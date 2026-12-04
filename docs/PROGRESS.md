@@ -1,0 +1,9 @@
+# PROGRESS.md
+
+## 2026-12-04 — Phase 0 (in progress)
+- CLAUDE.md written from build prompt sections 2–11.
+- Repo scaffold: pnpm workspace, `.gitignore`, `.env.example`, `packages/chain` (viem client, tagging, token helpers).
+- Official docs read for attribution tags, Altana, Textile FX, Self Agent ID, ERC-8004, x402 → docs/VERIFIED.md.
+- Unit tests: packages/chain 4/4 pass.
+- Read-only mainnet spike (`scripts/v0-readonly.ts`): chain id, token metadata, contract code, Textile preview + levels. Log: docs/evidence-v0-readonly.log.
+- Blocked on Maris: attribution code, build wallet, Telegram token, Loops House URL, named users, GitHub repo.

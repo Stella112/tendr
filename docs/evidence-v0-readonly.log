@@ -1,0 +1,15 @@
+chainId=42220 latestBlock=84442611
+token USDT 0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e symbol=USD₮ decimals=6
+token cNGN 0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f symbol=cNGN decimals=6
+code 0x8004A169FB4a3325136EB29fA0ceB6D2e539a432 bytes=130 ERC-8004 IdentityRegistry (docs.celo.org/.../8004)
+code 0x8004BAa17C55a88189AE136b182e5fdA19dE9b63 bytes=130 ERC-8004 ReputationRegistry
+code 0xaC3DF9ABf80d0F5c020C06B04Cced27763355944 bytes=135 Self SelfAgentRegistry
+code 0xe57F4773bd9c9d8b6Cd70431117d353298B9f5BF bytes=129 Self Hub V2
+code 0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c bytes=8756 Altana KeyStore (Celo)
+code 0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6 bytes=3609 Altana KeyStoreController (Celo)
+code 0xAF140d0416A994Aebb3fA6212B16CE6700f09751 bytes=9035 Orchestrator 0.5.5 (attribution-tags ORCHESTRATOR_ADDRESSES.celo)
+code 0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3 bytes=6888 Textile LimitOrderReactor (Celo)
+code 0x000000000022D473030F116dDEE9F6B43aC78BA3 bytes=9152 Permit2
+textile preview sell=1000000 USDT(6dp) -> HTTP 200 {"data":{"status":"preview","sellAmount":"1000000","buyAmount":"1443568344","feeAmount":"199","takerPays":"1000000","rateRay":"692590000435753528826342","routing":{"preferenceApplied":false,"restrictionApplied":false,"fallbackUsed":false,"targetMakerWallets":[],"preferredQuotesReceived":0,"openMarketQuotesReceived":0},"availableSellAmount":"36676426686"}}
+textile preview sell=1100000 USDT(6dp) -> HTTP 200 {"data":{"status":"preview","sellAmount":"1100000","buyAmount":"1589024014","feeAmount":"219","takerPays":"1100000","rateRay":"692111000406819528405188","routing":{"preferenceApplied":false,"restrictionApplied":false,"fallbackUsed":false,"targetMakerWallets":[],"preferredQuotesReceived":0,"openMarketQuotesReceived":0},"availableSellAmount":"36690334434"}}
+textile levels HTTP 200 {"data":{"chainId":42220,"asOf":"2026-12-04T00:16:28.434Z","pairs":[{"sellToken":"0xf6829d7393dae24509eb1e52ee8e572e2e271a4f","buyToken":"0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e","sellDecimals":6,"buyDecimals":6,"minSellAmount":"1443811000","maxSellAmount":"417588276435538","levels":[{"sellAmount":"1443811000","buyAmount":"999569"},{"sellAmount":"4175882764355","buyAmount":"2891020167"},{"sellAmount":"10439706910888","buyAmount":"7227550419"},{"sellAmount":"20879413821776","buyAmount":"14455100839"},{"sellAmount":"41758827643553","buyAmount":"28910201679"},{"sellAmount":"104397069108884","buyAmount":"72275504197"},{"sellAmount":"208794138217769","buyAmount":"144551008395"},{"sellAmount":"313191207326653","buyAmount":"216826512593"},{"sellAmount":"417588276435538","buyAmount":"289102003706"}]},{"sellToken":"0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e","buyToken":"0xf6829d7393dae24509eb1e52ee8e572e2e271a4f","sellDecimals":6,"buyDecimals":6,"minSellAmount":"1000000","maxSellAmount":"36690334434","levels":[{"sellAmount":"1000000","buyAmount":"1444567417"},{"sellAmount":"366903344","buyAmount":"529663440747"},{"sellAmount":"917258360","buyAmount":"1324137758886"},{"sellAmount":"183451

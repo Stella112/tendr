@@ -1,0 +1,19 @@
+{
+  "name": "tendr",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.6",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "pnpm -r --if-present test",
+    "spike:v0": "tsx scripts/v0-readonly.ts"
+  },
+  "devDependencies": {
+    "dotenv": "18.0.10",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@tendr/chain",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@celo/attribution-tags": "0.7.0",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

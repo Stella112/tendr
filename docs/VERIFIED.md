@@ -1,0 +1,95 @@
+# VERIFIED.md
+
+Every external fact tendr builds on. Date of all reads: 2026-12-04 (Africa/Lagos night, UTC 00:00–01:20).
+Status values: **PASS** (proven with evidence), **DOCS** (read in official docs, not yet exercised by a spike), **OPEN** (needs a spike or input), **FAIL**.
+Raw log of the read-only spike: `docs/evidence-v0-readonly.log` (from `scripts/v0-readonly.ts`).
+
+## Packages (npm view, 2026-12-04)
+
+| Package | Version pinned | Publisher / repo | Last publish | Licence | Source naming it |
+|---|---|---|---|---|---|
+| @celo/attribution-tags | 0.7.0 | clabs.co maintainers, github.com/celo-org/attribution-tags | 2026-11-26 | MIT | docs.celo.org/build-on-celo/attribution-tags |
+| viem | 2.58.8 | wevm, github.com/wevm/viem | 2026-12-03 | MIT | Celo docs |
+| @altananetwork/sdk | 1.2.0 (not installed yet) | doris@functor.sh, github.com/altananetwork/altana-sdk | 2026-11-23 | Apache-2.0 | docs.altana.network quickstart |
+| @selfxyz/agent-sdk | 0.3.1 (not installed yet) | self.xyz maintainers, github.com/selfxyz/self-agent-id | 2026-11-30 | **BUSL-1.1** | docs.self.xyz/docs/agent-id/register-an-agent |
+| tsx 4.23.15, typescript 7.0.2, vitest 5.1.2, dotenv 18.0.10 | dev tools | npm registry | — | MIT/Apache-2.0/BSD-2 | — |
+
+## V0. Chain and tokens (read-only spike) — PASS
+
+- `forno.celo.org` answers, `chainId=42220`, latest block 84442611 at run time.
+- USDT `0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e`: `symbol()` = `USD₮`, `decimals()` = 6.
+- cNGN `0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f`: `symbol()` = `cNGN`, `decimals()` = 6.
+- Both match the CLAUDE.md addresses and the Textile address book (fx-docs.textilecredit.com/protocol/address-book.html).
+- Contract code present on mainnet for every address below (bytes of runtime code in the log).
+
+## V1. RPC and build wallet — OPEN
+RPC and chain ID proven (V0). Build wallet does not exist yet and is not funded; no tagged transfer sent. Blocked on: attribution code + build wallet (see questions).
+
+## V2. Attribution tags — DOCS + unit tests PASS, onchain OPEN
+
+Sources: https://docs.celo.org/build-on-celo/attribution-tags, https://github.com/celo-org/attribution-tags (README, sdk/README.md, BUILDERS.md), and the installed package typings `dist/index.d.ts`.
+- Exports confirmed in installed typings: `toDataSuffix(code: string | readonly string[])`, `fromDataSuffix(suffix)`, `verifyTx(args)`, `verifyUserOps`, `verifyIntents`, `withAttribution`, `codeFromHostname`, `codeFromRepo`, `toRoleDataSuffix`, constants `ERC_8021_MARKER`, `ORCHESTRATOR_ADDRESSES`, `ENTRY_POINT_ADDRESSES`.
+- Schema 0 suffix layout: `[code][length:1][schema 0x00][marker 0x8021…8021 (16 bytes)]`. Codes: `[a-z0-9_]`, 1–32 bytes.
+- `verifyTx({ client, hash })` returns `{ codes, schemaId, ... } | null`; never throws; RPC errors look like `null`, so retry before calling a tx untagged.
+- verifyTx also decodes ERC-4337 handleOps and relayed intents through the Celo Orchestrator; credit goes to `sender`, not the relayer. Installed typings: `ORCHESTRATOR_ADDRESSES.celo = 0xAF140d0416A994Aebb3fA6212B16CE6700f09751` (Orchestrator 0.5.5; code present on mainnet, V0 log).
+- Docs warning: bundlers and meta-tx relayers can strip trailing bytes; verify onchain.
+- Programs credit only the **issued** code. Hackathon code not yet received.
+- Docs vs SDK README discrepancy: docs page says "four functions"; package exports more. Harmless; we use the installed typings.
+- Unit tests `packages/chain/src/index.test.ts`: 4/4 pass (tag round-trip, no double tag, untagged → null, refuses to run without `ATTRIBUTION_CODE`).
+
+## V3. ERC-8004 — DOCS, registration OPEN
+
+Source: https://docs.celo.org/build-on-celo/build-with-ai/8004, github.com/celo-org/agent-skills (archived 2026-10-21).
+- Celo mainnet IdentityRegistry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`, ReputationRegistry `0x8004BAa17C55a88189AE136b182e5fdA19dE9b63` (code present, V0). Altana's networks page lists the same IdentityRegistry.
+- `register(string agentURI) returns (uint256 agentId)`; mints the identity to `msg.sender` ("the address you register from owns the identity"). Read agentId from the `Registered(uint256 indexed agentId, string agentURI, address indexed owner)` event.
+- Registration JSON (docs page version, preferred over the older SKILL.md shape): `type` = `https://eips.ethereum.org/EIPS/eip-8004#registration-v1`, `name`, `description`, `image`, `services[]`, `x402Support`, `active`, `supportedTrust`, `registrations[]` (added after registering).
+- 8004scan.io is not mentioned in the docs read; check it after registering.
+
+## V4. Self Agent ID — DOCS; agent part OPEN, human-check part FAIL (from docs)
+
+Source: https://docs.self.xyz/docs/agent-id/ (overview, register-an-agent, sdk-integration, smart-contracts, erc-8004, verification-patterns).
+- Binds an agent key to a human's passport/ID ZK proof. Registration needs **a human with the Self mobile app scanning a real passport or ID card on mainnet** (`requestRegistration({ mode: 'linked', ... })` → QR → `waitForCompletion()`). Only Maris can do this.
+- Celo mainnet: SelfAgentRegistry `0xaC3DF9ABf80d0F5c020C06B04Cced27763355944`, Hub V2 `0xe57F4773bd9c9d8b6Cd70431117d353298B9f5BF` (code present, V0). 10 agents per human on mainnet.
+- Check from code: `verifyAgent(agentKey, { network })` → `{ verified, agentId, expiresAt }` or `{ verified: false, reason: NOT_REGISTERED | NO_HUMAN_PROOF | PROOF_EXPIRED }`. Onchain: `isVerifiedAgent(key) && isProofFresh(agentId)` (both needed; the first stays true after expiry).
+- Self Agent ID is an ERC-8004 implementation with a proof-of-human extension; plain `register()` on the Self registry reverts `ProofRequired`. It is separate from the Celo ERC-8004 IdentityRegistry above.
+- **Human check for an ordinary (non-agent) address:** not found in the six pages read. Only agent IDs registered through the Self app can be checked. Per gate G3, O3 is not built and not claimed unless further docs prove otherwise.
+- No x402 integration described on the pages read.
+- Licence of `@selfxyz/agent-sdk` is BUSL-1.1: note in README if used.
+
+## V5 / V6. Altana — DOCS; spikes OPEN
+
+Sources: https://docs.altana.network (networks, create-agentic-wallet, sdk/grant-session, sdk/execute, sdk/revoke-session, sdk/balances, sdk/attribution, sdk/errors, concepts/sessions, concepts/keystore), https://altana.network.
+- Celo mainnet supported for wallet execution: export `CELO`, chain 42220, relay `https://relay.altana.network`, KeyStore `0x83b30935f36d6ccf9B1ec3b5E47F2866b97cd27c`, KeyStoreController `0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6` (code present, V0). No API key or account.
+- Wallet = EOA delegated via EIP-7702 to Altana's account contract; the admin key stays with the owner ("The SDK never stores key material"). `client.createWallet({ signer })`; first `execute` activates it. Registration fees paid in CELO.
+- `client.grantSession({ wallet, signer: admin, permissions: { calls: [{ to }], spend: [{ limit, period, token }] }, expiry })`. Spend caps are per token per fixed UTC period (`hour`, `day`, `week`, `month`), in smallest units (USDT and cNGN: 6 decimals). `calls` omitted = unrestricted: always set both.
+- **Recipient restriction:** `calls` restricts contracts (and per one page, method signatures). No argument or recipient constraint is documented. So an allowed `transfer` on cNGN could pay anyone. Per gate G1 this points to building C1 and allowlisting only C1. Must be confirmed by the V5/V6 spike.
+- Relay fees are paid from the session's spend caps; a cap too small for the fee fails with statusCode 300.
+- `client.execute({ session, calls: [{ to, data, value }] })` → `{ status: CONFIRMED | FAILED | PENDING, transactionHash, statusCode }`. 300–499 = rejected before inclusion (nothing onchain); 500 = onchain revert. Errors `spend_limit_exceeded`, `call_not_permitted` (relay-reported; docs do not say whether the check is pre-inclusion or onchain). **Acceptance "rejected onchain" may only be provable as a relay rejection or a 500 revert: spike decides.**
+- `client.revokeSession({ wallet, signer: admin, session })`: admin only; on Celo one transaction; permanent.
+- Remaining spend cap read: **not documented** (`isValidKey`, `getKeys` only). Engine must track spend itself.
+- "Reported USDT cap relay issue": changelog notes Celo USD₮ was once permit2-only and now serves eip3009; spend-limit error once named the wrong token (fixed 1.2.0). Whether a current issue exists: OPEN, spike decides.
+
+## V7. Tag through Altana — DOCS, spike OPEN
+- Altana `createClient({ chains: [CELO], appCode: ["<our_code>"] })` tags every `execute` with `altana,<our_code>` on the last call that has data (sdk/attribution). `attribution: false` disables it.
+- verifyTx decodes relayed intents on the Celo Orchestrator (V2). Whether Altana's Celo txs go through that Orchestrator: undocumented; spike decides.
+- Whether a manually appended suffix survives Altana: undocumented. Plan: use `appCode`, do not append our own.
+
+## V8. Textile FX — preview PASS, swap OPEN
+
+Source: https://fx-docs.textilecredit.com (api/v2, rfq, aggregators, authentication, errors, protocol/address-book).
+- Base URL `https://api.textilecredit.com/v2`. No API key needed: `POST /v2/rfq/preview` (indicative, no taker); `POST /v2/rfq/request` (firm) needs `taker` + `takerProof` (EIP-712 `TakerControl` v1 signature, `issuedAt` within 60 s; grant then lasts ~12 h).
+- Firm response: `quote.{sellAmount, buyAmount, feeAmount, takerPays, expiresAt, orderDeadline, reactor, ...}`, `transactions.approval` and `transactions.swap` (`{to, data, value, chainId}`). Approve `takerPays` to `quote.reactor`, wait, then send `transactions.swap`. Taker must hold the sell token. Quote TTL ≤ 60 s.
+- Celo corridor cNGN ↔ USDT listed. LimitOrderReactor `0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3` (code present, V0). Fee 2 bps.
+- Attribution: keyless callers get no Textile tag (`attributionSuffix: null`), so ours is the only one; do not double-tag.
+- **Live spike (V0 log):** preview 1.000000 USDT → 1443.568344 cNGN (fee 0.000199 USDT); `GET /v2/rfq/levels?chainId=42220` USDT→cNGN `minSellAmount` = 1000000 (**1.00 USDT minimum**), max 36,690 USDT.
+- Minimum size equals the USD 1 per-tx limit in CLAUDE.md §3.C.11; see questions.
+
+## V9. Telegram — OPEN (needs a bot token from BotFather; only Maris can create it).
+
+## V10. MiniPay — OPEN (needs a deployed URL and Maris's phone; scheduled with Phase 3 web work unless Maris wants it earlier).
+
+## V11. Track requirement lists — OPEN
+The Loops House page for "Agents Open for Business" could not be found by web search (results show only participant repos and a celo-org/docs PR #2457 mentioning a $5,000 pool and the Dec 7 09:00 GMT deadline). Altana's own site mentions only a BNB hackathon prize. Need the page URL (it may need a login).
+
+## x402 (Phase 5 only) — DOCS
+Source: https://docs.celo.org/build-on-celo/build-with-ai/x402. Facilitator `https://api.x402.celo.org` (`/settle` needs `X-API-Key`). cNGN settles via Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`); first payer sends `approve(Permit2, amount)`. x402 settlements are **not** tagged by the facilitator yet (attribution-tags README).
