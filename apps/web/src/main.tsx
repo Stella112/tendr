@@ -343,10 +343,28 @@ function ReservesPage() {
 }
 
 // ---------------- Phone wallet pages ----------------
+/** Downscale to at most 1600px JPEG so phone photos stay small. Returns base64 without the data: prefix. */
+async function shrinkPhoto(f: File): Promise<string> {
+  const img = await createImageBitmap(f); const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+
 function Operator({ id }: { id: string }) {
   const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
   const [payee, setPayee] = useState(""); const [amt, setAmt] = useState(""); const [inv, setInv] = useState(""); const a = useAction<any>();
+  const { d: feat } = useLoad(() => api("/api/features"), []); const ph = useAction<any>();
+  const readPhoto = (f: File) => ph.run(async () => {
+    const image = await shrinkPhoto(f);
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(image)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+    const r = await api(`/api/mandates/${id}/draft-from-photo`, { ...(await phoneSigned("draft-from-photo", { mandateId: id, imageHash: hash })), image, mediaType: "image/jpeg" });
+    if (r.payee) setPayee(r.payee); if (r.amount) setAmt(fmt(r.amount)); if (r.invoiceNumber) setInv(r.invoiceNumber);
+    return r;
+  });
   return <div className="card">{d && <><h1>Request a payment</h1><p className="mut">{d.label}. Up to {fmt(d.per_payment_cap)} cNGN per payment.</p>
+    {feat?.invoicePhoto && <><label className="btn secondary">{ph.busy ? "Reading the photo…" : "Fill from a photo of the invoice"}<input type="file" accept="image/*" capture="environment" hidden disabled={ph.busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) readPhoto(f); e.target.value = ""; }} /></label>
+      {ph.res && <div className="card"><p className="mut">Filled from the photo. Check every field before you send: the photo reader can make mistakes, and tendr's limits still decide what gets paid.</p>{ph.res.notes.map((n: string) => <p key={n} className="err">{n}</p>)}</div>}<Err m={ph.err} /></>}
     <label>Pay to</label><select value={payee} onChange={(e) => setPayee(e.target.value)}><option value="">Choose…</option>{d.payees.map((p: any) => <option key={p.address} value={p.address}>{p.label}</option>)}</select>
     <Field label="Amount on the invoice (cNGN)" value={amt} set={setAmt} type="number" />
     <Field label={`Invoice or receipt number${d.require_invoice ? "" : " (optional)"}`} value={inv} set={setInv} ph="INV-0042" />

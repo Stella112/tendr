@@ -9,7 +9,7 @@ const owner = privateKeyToAccount(generatePrivateKey());
 const operator = privateKeyToAccount(generatePrivateKey());
 const garage = "0x207E55dD33425f49EDcF15BF39f9336dc59dD446";
 
-function setup(payOk = true) {
+function setup(payOk = true, reader: any = null) {
   const db = openDb(":memory:");
   const calls: string[] = [];
   const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001", sessionPublicKey: () => "0x04",
@@ -17,7 +17,7 @@ function setup(payOk = true) {
     release: async () => ({ ok: true, txHash: `0x${"cd".repeat(32)}` }) };
   const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "balanceOf" ? 250_000_000n : functionName === "mandates"
     ? [owner.address, "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f", 150_000_000n, 250_000_000n, 604800n, 9_999_999_999n, 0n, 0n, false, false] : true };
-  const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent });
+  const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent, reader });
   db.prepare("INSERT INTO sessions (wallet, key_address, serialized, expiry) VALUES (?,?,?,?)").run(owner.address.toLowerCase(), "0x01", "{}", 9_999_999_999);
   return { ...s, calls };
 }
@@ -170,5 +170,22 @@ describe("api", () => {
     expect(calls).toEqual(["pay"]);
     const a = (await app.inject({ method: "GET", url: `/api/owner/${owner.address}/allocation` })).json();
     expect(a[0]).toMatchObject({ symbol: "cNGN", balance: "250000000", surplus: "50000000" });
+  });
+  it("drafts a request from an invoice photo: operator only, photo must match the signature, payment still goes through the engine", async () => {
+    const { createHash } = await import("node:crypto");
+    let calls = 0;
+    const reader = async () => { calls++; return { payee_name: "MAMA BISI GARAGE LTD", invoice_number: "INV-77", total: "1,250.50", currency: "NGN", line_items: [] }; };
+    const { app } = setup(true, reader);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "vehicle", payees: [{ address: garage, label: "Mama Bisi Garage" }] }) });
+    const image = Buffer.from("fake-jpeg").toString("base64"); const imageHash = createHash("sha256").update(image).digest("hex");
+    let n = 0;
+    const send = async (acct: typeof owner, img = image) => app.inject({ method: "POST", url: "/api/mandates/m_1/draft-from-photo", payload: { ...(await signed(acct, "draft-from-photo", { mandateId: "m_1", imageHash }, Math.floor(Date.now() / 1000) - n++)), image: img, mediaType: "image/jpeg" } });
+    expect((await send(owner)).statusCode).toBe(403);
+    expect((await send(operator, Buffer.from("other").toString("base64"))).statusCode).toBe(400);
+    const d = (await send(operator)).json();
+    expect(d).toMatchObject({ payee: garage.toLowerCase(), amount: "1250500000", invoiceNumber: "INV-77", notes: [] });
+    expect(calls).toBe(1);
+    const off = setup();
+    expect((await off.app.inject({ method: "GET", url: "/api/features" })).json()).toEqual({ invoicePhoto: false });
   });
 });

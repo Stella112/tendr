@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { buildDraft, claudeReader, MEDIA, type Reader } from "./drafts";
 import "dotenv/config";
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
@@ -25,7 +27,7 @@ const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN
 const lc = (a: string) => a.toLowerCase();
 const addr = (v: unknown, name: string): Address => { if (typeof v !== "string" || !isAddress(v)) throw new HttpError(400, `${name} is not a valid address`); return getAddress(v); };
 
-export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string }) {
+export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null }) {
   const db = opts.db ?? openDb(process.env.DATABASE_PATH ?? "./data/tendr.sqlite");
   const pc = opts.pc ?? publicClient();
   const agent = opts.agent ?? new Agent(opts.master, opts.code, opts.c1, db);
@@ -136,6 +138,23 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const p = db.prepare("SELECT * FROM projects WHERE id = ?").get(req.params.id) as any;
     if (!p) throw new HttpError(404, "project not found");
     return { ...p, stages: db.prepare("SELECT idx, amount, state, tx_hash FROM stages WHERE project_id = ? ORDER BY idx").all(p.id), c1: opts.c1 };
+  });
+
+  // ---- Invoice photo -> draft (model reads only; operator reviews and submits; engine decides) ----
+  const reader = opts.reader !== undefined ? opts.reader : process.env.ANTHROPIC_API_KEY ? claudeReader(process.env.ANTHROPIC_API_KEY) : null;
+  app.get("/api/features", async () => ({ invoicePhoto: !!reader }));
+  app.post("/api/mandates/:id/draft-from-photo", { bodyLimit: 6 * 1024 * 1024, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req: any) => {
+    if (!reader) throw new HttpError(503, "reading invoice photos is not switched on for this tendr server");
+    const { signer, body } = await auth("draft-from-photo", req);
+    const m = db.prepare("SELECT id, operator FROM mandates WHERE id = ?").get(String(req.params.id)) as any;
+    if (!m || String(body.mandateId) !== m.id) throw new HttpError(404, "mandate not found");
+    if (signer !== m.operator) throw new HttpError(403, "only this mandate's operator can draft requests");
+    const { image, mediaType } = req.body;
+    if (typeof image !== "string" || !MEDIA.includes(mediaType)) throw new HttpError(400, "send a JPEG, PNG or WebP photo");
+    if (createHash("sha256").update(image).digest("hex") !== body.imageHash) throw new HttpError(400, "photo does not match the signed request");
+    const payees = db.prepare("SELECT address, label FROM payees WHERE mandate_id = ?").all(m.id) as any[];
+    let read; try { read = await reader(image, mediaType); } catch (e) { throw new HttpError(502, `could not read the photo: ${(e as Error).message}`); }
+    return buildDraft(read, payees);
   });
 
   // ---- S3: operator payment request ----

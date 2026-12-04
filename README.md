@@ -118,4 +118,4 @@ tendr does not hold users' keys or funds. Nigeria's CBN virtual asset rules took
 
 ## Licences
 
-Code in this repo was written during the hackathon (from 20 Nov 2026). Dependencies and their licences: viem (MIT), @celo/attribution-tags (MIT), @altananetwork/sdk (Apache-2.0), fastify, @fastify/static, @fastify/rate-limit (MIT), grammY (MIT), React and React DOM (MIT), Vite (MIT), OpenZeppelin Contracts (MIT), Foundry forge-std (MIT/Apache-2.0), dotenv (BSD-2-Clause), tsx and Vitest (MIT).
+Code in this repo was written during the hackathon (from 20 Nov 2026). Dependencies and their licences: viem (MIT), @celo/attribution-tags (MIT), @altananetwork/sdk (Apache-2.0), fastify, @fastify/static, @fastify/rate-limit (MIT), grammY (MIT), @anthropic-ai/sdk (Apache-2.0), React and React DOM (MIT), Vite (MIT), OpenZeppelin Contracts (MIT), Foundry forge-std (MIT/Apache-2.0), dotenv (BSD-2-Clause), tsx and Vitest (MIT).
