@@ -1,0 +1,8 @@
+2026-12-04T23:21:09.716Z USDT->cNGN quote rfq=rfq_qVhlkWowg6K3uu7d takerPays=1000000 buy=1451266917 expiresAt=2026-12-04T23:23:09.000Z
+2026-12-04T23:21:16.319Z swap via Altana {"ok":true,"txHash":"0x4536e09f9f8a99aa1c70de067fecf3d4c0829c86fbafebbaba4d8b408ed82b20","statusCode":200}
+2026-12-04T23:21:18.806Z submit HTTP 200; verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T23:21:19.628Z sold 1000000, received 1451266917
+2026-12-04T23:21:42.874Z cNGN->USDT quote rfq=rfq_Hsw48RKcCH7iA9RM takerPays=1451000000 buy=999172 expiresAt=2026-12-04T23:23:42.000Z
+2026-12-04T23:21:49.563Z swap via Altana {"ok":true,"txHash":"0x2cf2da062786a018953be0426554948d85c8c11c3a932d25bb7311f71e8ac6cd","statusCode":200}
+2026-12-04T23:21:52.574Z submit HTTP 200; verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T23:21:53.468Z sold 1451000000, received 999172

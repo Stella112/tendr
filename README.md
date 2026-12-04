@@ -104,7 +104,7 @@ Each of these was added after the three modes and is covered by tests (`docs/PRO
 - **Stock:** items, stock in with supplier prices, sales, counts, restock alerts, and recorded sales against takings confirmed onchain.
 - **Automatic restock orders:** the owner signs a standing order per item (supplier, quantity, agreed price). When stock reaches the restock level, tendr pays it through the normal engine, so caps, approvals and protected money still apply.
 - **Voice requests:** the operator speaks a request ("pay Mama Bisi Garage 15,000 for invoice 42"). The phone turns speech into text, and fixed rules fill in the form, with no AI model. Where the phone can't do speech, they type the same sentence.
-- **Converting surplus to USDT:** the owner converts surplus cNGN (never protected money or unreleased stages) back to USDT through Textile FX, in one tagged transaction. Textile quotes this direction live, but **no swap in this direction has been mined yet** (`docs/VERIFIED.md` V15).
+- **Converting surplus to USDT:** the owner converts surplus cNGN (never protected money or unreleased stages) back to USDT through Textile FX, in one tagged transaction. Tested on mainnet: 1,451 cNGN → 0.999172 USDT, tagged ([`0x2cf2da06…c6cd`](https://celoscan.io/tx/0x2cf2da062786a018953be0426554948d85c8c11c3a932d25bb7311f71e8ac6cd), `docs/VERIFIED.md` V15).
 
 Not built: transcribing recorded audio files (for example forwarded WhatsApp voice notes), WhatsApp beyond receipt links, bank-alert checking (tendr can't see bank transfers or cash), Agent Vault.
 
