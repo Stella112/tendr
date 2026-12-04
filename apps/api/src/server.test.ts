@@ -71,4 +71,34 @@ describe("api", () => {
     await tick(db, later); await tick(db, later);
     expect((db.prepare("SELECT COUNT(*) n FROM events WHERE kind = 'MissedPayment'").get() as any).n).toBe(1);
   });
+  it("agreements: owner creates, only the operator confirms the exact terms, only the owner approves breaks", async () => {
+    const { app, db } = setup();
+    const c = await app.inject({ method: "POST", url: "/api/agreements", payload: await signed(owner, "create-agreement", { kind: "hire-purchase", asset: "Keke 003", operator: operator.address, total: "3800000000000", instalment: "9500000000", every: "day", grace: 2, maintenance: "shared" }) });
+    expect(c.statusCode).toBe(200);
+    const { id, paylinkId } = c.json();
+    const v = (await app.inject({ method: "GET", url: `/api/agreements/${id}` })).json();
+    expect(v).toMatchObject({ confirmed: false, paylink_id: paylinkId, progress: { status: "NotStarted", paid: "0", outstanding: "3800000000000", periodsTotal: 400 } });
+    expect(v.terms).toContain("Completing payments does not by itself transfer legal ownership");
+    const pl = (await app.inject({ method: "GET", url: `/api/paylinks/${paylinkId}` })).json();
+    expect(pl).toMatchObject({ expected_amount: "9500000000", every: "day" });
+    // owner cannot confirm for the operator
+    expect((await app.inject({ method: "POST", url: `/api/agreements/${id}/confirm`, payload: await signed(owner, "confirm-agreement", { termsHash: v.terms_hash }) })).statusCode).toBe(403);
+    // operator signing other terms is refused
+    expect((await app.inject({ method: "POST", url: `/api/agreements/${id}/confirm`, payload: await signed(operator, "confirm-agreement", { termsHash: `0x${"00".repeat(32)}` }) })).statusCode).toBe(409);
+    const ok = await app.inject({ method: "POST", url: `/api/agreements/${id}/confirm`, payload: await signed(operator, "confirm-agreement", { termsHash: v.terms_hash }) });
+    expect(ok.json().confirmed).toBe(true);
+    expect((await app.inject({ method: "POST", url: `/api/agreements/${id}/break`, payload: await signed(operator, "agreement-break", { periods: 3 }) })).statusCode).toBe(403);
+    const b = await app.inject({ method: "POST", url: `/api/agreements/${id}/break`, payload: await signed(owner, "agreement-break", { periods: 3 }) });
+    expect(b.json().breaks).toBe(3);
+    const kinds = (db.prepare("SELECT kind FROM events").all() as any[]).map((e) => e.kind);
+    expect(kinds).toEqual(["AgreementCreated", "AgreementConfirmed", "AgreementBreak"]);
+  });
+  it("agreements: rejects bad terms", async () => {
+    const { app } = setup();
+    const bad = async (body: any) => app.inject({ method: "POST", url: "/api/agreements", payload: await signed(owner, "create-agreement", body) });
+    expect((await bad({ kind: "loan", operator: operator.address, instalment: "1", total: "2", every: "day" })).statusCode).toBe(400);
+    expect((await bad({ kind: "hire-purchase", operator: operator.address, instalment: "5", total: "2", every: "day" })).statusCode).toBe(400);
+    expect((await bad({ kind: "hire-purchase", operator: owner.address, instalment: "1", total: "2", every: "day" })).statusCode).toBe(400);
+    expect((await bad({ kind: "rental", operator: operator.address, instalment: "1", every: "month" })).statusCode).toBe(400);
+  });
 });

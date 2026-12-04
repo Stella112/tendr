@@ -15,6 +15,7 @@ import { loadEngine, saveRequest, saveStage } from "./store";
 import { Agent, C1_ABI } from "./agent";
 import { confirmPayment, nextDue } from "./paylinks";
 import { STAGE_TYPES } from "./engine";
+import { progress, termsText, type Agreement } from "./agreements";
 
 const fmt = (v: bigint | string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") || "0"}`.replace(/\.0$/, ""); };
 const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN" : t.toLowerCase() === TOKENS.USDT.toLowerCase() ? "USDT" : "tokens";
@@ -112,6 +113,7 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       mandates: db.prepare("SELECT * FROM mandates WHERE owner = ?").all(w).map((m: any) => ({ ...m, payees: db.prepare("SELECT address, label FROM payees WHERE mandate_id = ?").all(m.id) })),
       projects: db.prepare("SELECT * FROM projects WHERE owner = ?").all(w).map((p: any) => ({ ...p, stages: db.prepare("SELECT idx, amount, state, tx_hash FROM stages WHERE project_id = ? ORDER BY idx").all(p.id) })),
       paylinks: db.prepare("SELECT * FROM paylinks WHERE owner = ?").all(w),
+      agreements: (db.prepare("SELECT id FROM agreements WHERE owner = ?").all(w) as any[]).map((a) => agreementView(a.id)),
       session: db.prepare("SELECT key_address, expiry, revoked FROM sessions WHERE wallet = ?").get(w) ?? null,
       requests: db.prepare("SELECT r.* FROM requests r JOIN mandates m ON m.id = r.mandate_id WHERE m.owner = ? ORDER BY at DESC LIMIT 50").all(w),
       events: db.prepare("SELECT at, kind, ref, detail, tx_hash FROM events WHERE owner = ? ORDER BY id DESC LIMIT 50").all(w),
@@ -248,13 +250,70 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const id = randomUUID().slice(0, 8);
     db.prepare("INSERT INTO receipts (id, paylink_id, tx_hash, payer, amount, token, block_time, tag) VALUES (?,?,?,?,?,?,?,?)").run(id, l.id, lc(txHash), lc(c.payer), c.amount.toString(), l.token, c.blockTime, c.tag);
     if (l.every) db.prepare("UPDATE paylinks SET next_due = ?, missed_alerted_for = NULL WHERE id = ?").run(nextDue(c.blockTime, l.every), l.id);
-    await alert(db, l.owner, "PaymentReceived", l.id, `Payment confirmed: ${fmt(c.amount)} ${sym(l.token)} for "${l.label}".\nReceipt: ${process.env.PUBLIC_BASE_URL ?? ""}/r/${id}`, txHash);
+    const ag = db.prepare("SELECT id FROM agreements WHERE paylink_id = ?").get(l.id) as any;
+    const pv = ag ? agreementView(ag.id) : null;
+    const extra = pv ? `\n${pv.asset}: ${fmt(pv.progress.paid)} paid${pv.progress.outstanding !== null ? `, ${fmt(pv.progress.outstanding)} outstanding (${pv.progress.percent}%)` : ""}. Status: ${pv.progress.status}${pv.progress.lastPaymentPartial ? " (partial payment)" : ""}.` : "";
+    await alert(db, l.owner, "PaymentReceived", l.id, `Payment confirmed: ${fmt(c.amount)} ${sym(l.token)} for "${l.label}".${extra}\nReceipt: ${process.env.PUBLIC_BASE_URL ?? ""}/r/${id}`, txHash);
     return { receiptId: id };
   });
   app.get("/api/receipts/:id", async (req: any) => {
     const r = db.prepare("SELECT r.*, p.label, p.owner FROM receipts r JOIN paylinks p ON p.id = r.paylink_id WHERE r.id = ?").get(req.params.id) as any;
     if (!r) throw new HttpError(404, "receipt not found");
     return { ...r, symbol: sym(r.token), display: fmt(r.amount), celoscan: celoscan(r.tx_hash) };
+  });
+
+
+  // ---- Asset agreements: hire-purchase, rent-to-own, rental (paid through a pay link) ----
+  const PERIOD: Record<string, number> = { day: 86400, week: 604800 };
+  function agreementRow(id: string) { const a = db.prepare("SELECT * FROM agreements WHERE id = ?").get(id) as any; if (!a) throw new HttpError(404, "agreement not found"); return a; }
+  function terms(a: any) { return termsText({ id: a.id, kind: a.kind, asset: a.asset, owner: a.owner, operator: a.operator, token: `${sym(a.token)} (${a.token})`, total: a.total ? `${fmt(a.total)} ${sym(a.token)}` : null, instalment: `${fmt(a.instalment)} ${sym(a.token)}`, every: a.every, start: a.start, graceInstalments: a.grace, maintenance: a.maintenance }); }
+  function agreementView(id: string, now = Math.floor(Date.now() / 1000)) {
+    const a = agreementRow(id);
+    const pays = (db.prepare("SELECT amount, block_time FROM receipts WHERE paylink_id = ? ORDER BY block_time").all(a.paylink_id) as any[]).map((r) => ({ amount: BigInt(r.amount), at: r.block_time }));
+    const ag: Agreement = { kind: a.kind, total: a.total ? BigInt(a.total) : null, instalment: BigInt(a.instalment), periodSeconds: PERIOD[a.every], start: a.start, graceInstalments: a.grace, breakPeriods: a.breaks };
+    const p = progress(ag, pays, now);
+    const big = (v: bigint | null) => (v === null ? null : v.toString());
+    return { ...a, symbol: sym(a.token), terms: terms(a), confirmed: !!a.confirmed_at, payments: pays.length,
+      progress: { ...p, paid: big(p.paid)!, expectedSoFar: big(p.expectedSoFar)!, arrears: big(p.arrears)!, outstanding: big(p.outstanding) } };
+  }
+  app.post("/api/agreements", async (req: any) => {
+    const { signer, body } = await auth("create-agreement", req);
+    const kind = ["hire-purchase", "rent-to-own", "rental"].includes(body.kind) ? body.kind : null; if (!kind) throw new HttpError(400, "kind must be hire-purchase, rent-to-own or rental");
+    const every = body.every === "week" ? "week" : body.every === "day" ? "day" : null; if (!every) throw new HttpError(400, "every must be day or week");
+    const instalment = BigInt(body.instalment ?? 0); if (instalment <= 0n) throw new HttpError(400, "instalment must be more than 0");
+    const total = kind === "rental" ? null : BigInt(body.total ?? 0); if (total !== null && total < instalment) throw new HttpError(400, "total must be at least one instalment");
+    const operator = lc(addr(body.operator, "operator")); if (operator === signer) throw new HttpError(400, "the operator must be someone else");
+    const token = lc(body.token === "USDT" ? TOKENS.USDT : TOKENS.cNGN);
+    const maintenance = ["owner", "operator", "shared"].includes(body.maintenance) ? body.maintenance : "owner";
+    const now = Math.floor(Date.now() / 1000); const id = randomBytes(6).toString("base64url"); const plId = randomBytes(6).toString("base64url");
+    const asset = String(body.asset ?? "Asset").slice(0, 60); const grace = Math.max(0, Math.min(30, Number(body.grace ?? 2) | 0));
+    db.prepare("INSERT INTO paylinks (id, owner, label, token, expected_amount, every, next_due, created_at) VALUES (?,?,?,?,?,?,?,?)").run(plId, signer, `${asset} ${kind}`, token, instalment.toString(), every, nextDue(now, every), now);
+    const row = { id, kind, asset, owner: signer, operator, token, total: total?.toString() ?? null, instalment: instalment.toString(), every, start: now, grace, maintenance };
+    const th = keccak256(toHex(terms(row)));
+    db.prepare("INSERT INTO agreements (id, owner, operator, paylink_id, kind, asset, token, total, instalment, every, start, grace, maintenance, terms_hash, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(id, signer, operator, plId, kind, asset, token, row.total, row.instalment, every, now, grace, maintenance, th, now);
+    await alert(db, signer, "AgreementCreated", id, `${asset}: ${kind} created. Waiting for the operator to confirm the terms.`);
+    return { id, paylinkId: plId };
+  });
+  app.get("/api/agreements/:id", async (req: any) => agreementView(req.params.id));
+  app.post("/api/agreements/:id/confirm", async (req: any) => {
+    const { signer, body } = await auth("confirm-agreement", req);
+    const a = agreementRow(req.params.id);
+    if (signer !== a.operator) throw new HttpError(403, "only the operator named in the agreement can confirm it");
+    if (body.termsHash !== a.terms_hash || keccak256(toHex(terms(a))) !== a.terms_hash) throw new HttpError(409, "the terms you saw are not the current terms; reload and read them again");
+    if (a.confirmed_at) return agreementView(a.id);
+    db.prepare("UPDATE agreements SET operator_sig = ?, confirmed_at = ? WHERE id = ?").run(req.body.signature, Math.floor(Date.now() / 1000), a.id);
+    await alert(db, a.owner, "AgreementConfirmed", a.id, `${a.asset}: the operator confirmed the ${a.kind} terms.`);
+    return agreementView(a.id);
+  });
+  app.post("/api/agreements/:id/break", async (req: any) => {
+    const { signer, body } = await auth("agreement-break", req);
+    const a = agreementRow(req.params.id); if (signer !== a.owner) throw new HttpError(403, "only the owner can approve a break");
+    const n = Number(body.periods) | 0; if (n < 1 || n > 60) throw new HttpError(400, "periods must be 1 to 60");
+    db.prepare("UPDATE agreements SET breaks = breaks + ? WHERE id = ?").run(n, a.id);
+    db.prepare("UPDATE paylinks SET next_due = next_due + ? WHERE id = ?").run(n * PERIOD[a.every], a.paylink_id);
+    await alert(db, a.owner, "AgreementBreak", a.id, `${a.asset}: approved break of ${n} ${a.every}(s). Those instalments are not counted as due.`);
+    return agreementView(a.id);
   });
 
   // ---- Textile proxy (D26): forwards a browser-signed keyless RFQ request; no secrets here ----

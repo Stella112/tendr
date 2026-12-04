@@ -76,6 +76,7 @@ function Dashboard() {
     </div>
     <nav><a className="btn" href="#/new/project">New project</a><a className="btn" href="#/new/vehicle">Vehicle</a><a className="btn" href="#/new/shop">Shop</a></nav>
     <nav><a className="btn secondary" href="#/fund">Fund: USDT → cNGN</a><a className="btn secondary" href="#/new/paylink">New pay link</a></nav>
+    <nav><a className="btn secondary" href="#/new/agreement">Hire-purchase / rental</a></nav>
     <div className="card">
       <h2>Agent key</h2>
       {s && !s.revoked ? <p>Active until {new Date(s.expiry * 1000).toLocaleString()}</p> : <p className="mut">{s?.revoked ? "Revoked." : "Not granted yet."} The agent can only call tendr's payment contract, never move tokens directly.</p>}
@@ -94,6 +95,8 @@ function Dashboard() {
       <b>{p.name}</b> <span className="pill">Project</span><div className="mut">{p.stages.filter((x: any) => x.state === "Released").length}/{p.stages.length} stages released{p.held ? " · on hold" : ""}</div></a>)}
     {d?.o.mandates.map((m: any) => <a key={m.id} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }} href={`#/mandate/${m.id}`}>
       <b>{m.label}</b> <span className="pill">{m.mode}</span><div className="mut">{fmt(m.per_payment_cap)} per payment · {fmt(m.period_cap)} per {m.period}</div></a>)}
+    {d?.o.agreements?.map((g: any) => <a key={g.id} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }} href={`#/a/${g.id}`}>
+      <b>{g.asset}</b> <span className="pill">{g.kind}</span><div className="mut">{fmt(g.progress.paid)} {g.symbol} paid{g.progress.percent !== null ? ` · ${g.progress.percent}%` : ""} · {g.progress.status}{g.confirmed ? "" : " · waiting for operator"}</div></a>)}
     {d?.o.paylinks.map((l: any) => <div key={l.id} className="card"><b>{l.label}</b> <span className="pill">pay link</span>
       <div className="mut">{l.expected_amount ? `${fmt(l.expected_amount)} expected ` : ""}{l.every ? `every ${l.every}` : ""}</div><code>{location.origin}/#/pay/{l.id}</code></div>)}
     {!!d?.o.requests.filter((r: any) => r.state === "PendingApproval").length && <div className="card"><h2>Waiting for you</h2>
@@ -193,6 +196,51 @@ function ProjectView({ id }: { id: string }) {
     <p className="mut">Verifier link: <code>{location.origin}/#/verify/{id}</code></p></>}<Err m={err || h.err} /></div>;
 }
 
+
+function NewAgreement() {
+  const [f, setF] = useState({ kind: "hire-purchase", asset: "", operator: "", total: "", instalment: "", every: "day", grace: "2", maintenance: "shared", token: "cNGN" });
+  const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
+  const a = useAction<any>();
+  return <div className="card"><h1>New asset agreement</h1>
+    <p className="mut">For a car, keke, bus, boat or equipment someone else runs. The operator pays your wallet directly through a pay link. Both of you see the same progress. Completing payments does not by itself transfer legal ownership.</p>
+    <label>Type</label><select value={f.kind} onChange={(e) => set("kind")(e.target.value)}><option value="hire-purchase">Hire-purchase</option><option value="rent-to-own">Rent-to-own</option><option value="rental">Rental (no end amount)</option></select>
+    <Field label="Asset" value={f.asset} set={set("asset")} ph="Keke 003, Toyota Sienna ABC-123" />
+    <Field label="Operator wallet (driver or renter)" value={f.operator} set={set("operator")} ph="0x…" />
+    <label>Token</label><select value={f.token} onChange={(e) => set("token")(e.target.value)}><option>cNGN</option><option>USDT</option></select>
+    {f.kind !== "rental" && <Field label={`Total price (${f.token})`} value={f.total} set={set("total")} type="number" />}
+    <Field label={`Instalment (${f.token})`} value={f.instalment} set={set("instalment")} type="number" />
+    <label>Paid every</label><select value={f.every} onChange={(e) => set("every")(e.target.value)}><option value="day">Day</option><option value="week">Week</option></select>
+    <Field label="Grace: missed instalments before it counts as overdue" value={f.grace} set={set("grace")} type="number" />
+    <label>Who pays for maintenance</label><select value={f.maintenance} onChange={(e) => set("maintenance")(e.target.value)}><option value="owner">Owner</option><option value="operator">Operator</option><option value="shared">Shared</option></select>
+    <button disabled={a.busy} onClick={() => a.run(async () => api("/api/agreements", await ownerSigned("create-agreement", { kind: f.kind, asset: f.asset, operator: asAddr(f.operator, "Operator"), token: f.token,
+      total: f.kind === "rental" ? undefined : parse6(f.total).toString(), instalment: parse6(f.instalment).toString(), every: f.every, grace: Number(f.grace) || 0, maintenance: f.maintenance })))}>{a.busy ? "Creating…" : "Create agreement"}</button>
+    {a.res && <Ok>Created. Send the operator this link to read and confirm the terms: <code>{location.origin}/#/a/{a.res.id}</code></Ok>}<Err m={a.err} /></div>;
+}
+
+function AgreementView({ id }: { id: string }) {
+  const { d, err, reload } = useLoad(() => api(`/api/agreements/${id}`), [id]); const c = useAction<any>(); const b = useAction<any>();
+  const [brk, setBrk] = useState("1");
+  const isOwner = !!d && ownerAccount()?.address.toLowerCase() === d.owner;
+  const p = d?.progress;
+  const label: Record<string, string> = { Completed: "Completed", OnTrack: "On track", Grace: "Behind, within grace", Overdue: "Overdue", NotStarted: "Not started" };
+  return <div className="card">{d && <><h1>{d.asset}</h1><span className="pill">{d.kind}</span> <span className="pill">{label[p.status]}</span> {!d.confirmed && <span className="pill">waiting for operator</span>}
+    {p.percent !== null && <div style={{ background: "#e6efe9", borderRadius: 8, height: 14, margin: "12px 0" }}><div style={{ width: `${p.percent}%`, background: "#145c3a", height: 14, borderRadius: 8 }} /></div>}
+    <div className="row"><span>Paid</span><b>{fmt(p.paid)} {d.symbol}{p.percent !== null ? ` (${p.percent}%)` : ""}</b></div>
+    {p.outstanding !== null && <div className="row"><span>Outstanding</span><b>{fmt(p.outstanding)} {d.symbol}</b></div>}
+    <div className="row"><span>Instalment</span><span>{fmt(d.instalment)} {d.symbol} every {d.every}</span></div>
+    <div className="row"><span>Instalments due so far</span><span>{p.periodsDue}{p.periodsTotal !== null ? ` of ${p.periodsTotal}` : ""}</span></div>
+    {p.arrears !== "0" && <div className="row"><span>Behind by</span><b>{fmt(p.arrears)} {d.symbol}</b></div>}
+    {p.lastPaymentPartial && <p className="mut">The last payment was a partial instalment.</p>}
+    <div className="row"><span>Approved breaks</span><span>{d.breaks} {d.every}(s)</span></div>
+    <div className="row"><span>Maintenance paid by</span><span>{d.maintenance}</span></div>
+    <a className="btn" href={`#/pay/${d.paylink_id}`}>Pay an instalment</a>
+    <h2>Terms</h2><p className="mut" style={{ fontSize: 14 }}>{d.terms}</p>
+    {!d.confirmed && !isOwner && <button disabled={c.busy} onClick={() => c.run(async () => { const r = await api(`/api/agreements/${id}/confirm`, await phoneSigned("confirm-agreement", { termsHash: d.terms_hash })); reload(); return r; })}>{c.busy ? "Waiting for signature…" : "I am the operator: I agree to these terms"}</button>}
+    {isOwner && <><Field label="Approve a break (instalments not counted as due)" value={brk} set={setBrk} type="number" />
+      <button className="secondary" disabled={b.busy} onClick={() => b.run(async () => { const r = await api(`/api/agreements/${id}/break`, await ownerSigned("agreement-break", { periods: Number(brk) })); reload(); return r; })}>Approve break</button></>}
+    <p className="mut">Share this page with the operator: <code>{location.origin}/#/a/{id}</code></p></>}<Err m={err || c.err || b.err} /></div>;
+}
+
 // ---------------- Phone wallet pages ----------------
 function Operator({ id }: { id: string }) {
   const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
@@ -262,6 +310,8 @@ function App() {
   else if (p0 === "new" && p1 === "project") page = <NewProject />;
   else if (p0 === "new" && (p1 === "vehicle" || p1 === "shop")) page = <NewMandate mode={p1} />;
   else if (p0 === "new" && p1 === "paylink") page = <NewPaylink />;
+  else if (p0 === "new" && p1 === "agreement") page = <NewAgreement />;
+  else if (p0 === "a") page = <AgreementView id={p1} />;
   else if (p0 === "fund") page = <Fund />;
   else if (p0 === "mandate") page = <MandateView id={p1} />;
   else if (p0 === "project") page = <ProjectView id={p1} />;

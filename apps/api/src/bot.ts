@@ -38,6 +38,8 @@ export async function handleCommand(db: Db, act: OwnerActions, chatId: string, t
         lines.push(`${m.label} (${m.mode}): up to ${amt(m.per_payment_cap)} per payment, ${amt(m.period_cap)} per ${m.period}`);
       for (const r of db.prepare("SELECT r.request_id, r.amount FROM requests r JOIN mandates m ON m.id = r.mandate_id WHERE m.owner = ? AND r.state = 'PendingApproval'").all(owner) as any[])
         lines.push(`Waiting for you: ${amt(r.amount)} cNGN, /approve ${r.request_id.slice(0, 10)}`);
+      for (const g of db.prepare("SELECT a.asset, a.kind, a.total, a.confirmed_at, (SELECT COALESCE(SUM(CAST(amount AS INTEGER)), 0) FROM receipts r WHERE r.paylink_id = a.paylink_id) AS paid FROM agreements a WHERE a.owner = ?").all(owner) as any[])
+        lines.push(`${g.asset} (${g.kind}): ${amt(String(g.paid))} paid${g.total ? ` of ${amt(g.total)}` : ""}${g.confirmed_at ? "" : ", waiting for the operator to confirm"}`);
       const s = db.prepare("SELECT expiry, revoked FROM sessions WHERE wallet = ?").get(owner) as any;
       lines.push(s ? (s.revoked ? "Agent key: revoked." : `Agent key: active until ${new Date(s.expiry * 1000).toUTCString()}.`) : "Agent key: not granted.");
       return lines.join("\n");

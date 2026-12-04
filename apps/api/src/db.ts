@@ -25,6 +25,9 @@ export function openDb(path: string) {
       token TEXT NOT NULL, block_time INTEGER NOT NULL, tag TEXT);
     CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, owner TEXT, kind TEXT NOT NULL, ref TEXT NOT NULL, detail TEXT NOT NULL, tx_hash TEXT);
     CREATE TABLE IF NOT EXISTS sessions (wallet TEXT PRIMARY KEY, key_address TEXT NOT NULL, serialized TEXT NOT NULL, expiry INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, warned INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS agreements (id TEXT PRIMARY KEY, owner TEXT NOT NULL, operator TEXT NOT NULL, paylink_id TEXT NOT NULL, kind TEXT NOT NULL, asset TEXT NOT NULL,
+      token TEXT NOT NULL, total TEXT, instalment TEXT NOT NULL, every TEXT NOT NULL, start INTEGER NOT NULL, grace INTEGER NOT NULL, breaks INTEGER NOT NULL DEFAULT 0,
+      maintenance TEXT NOT NULL, terms_hash TEXT NOT NULL, operator_sig TEXT, confirmed_at INTEGER, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `);
   return db;
