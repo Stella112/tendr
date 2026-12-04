@@ -9,3 +9,5 @@
 | D5 | 2026-12-04 | Mandate engine will track period spend itself. | Altana documents no read for remaining session cap. | yes |
 | D6 | 2026-12-04 | Pinned exact versions (`pnpm add -E`). | CLAUDE.md §3.A.3. | yes |
 | D7 | 2026-12-04 | Provisional: C1 policy contract likely needed (Altana `calls` restricts contracts, not recipients). Final only after spike V5/V6. | Gate G1. | yes |
+| D8 | 2026-12-04 | Maris supplies the build wallet. The key goes into `.env` by Maris, never pasted in chat. Scripts print only the derived address. | CLAUDE.md §3.C.12. | yes |
+| D9 | 2026-12-04 | Attribution code `celo_a31db52de193` stored in `.env` as `ATTRIBUTION_CODE`. It is public (it appears onchain), so it is also recorded in VERIFIED.md. | Issued by the event page. | yes |

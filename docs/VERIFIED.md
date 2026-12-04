@@ -33,7 +33,7 @@ Sources: https://docs.celo.org/build-on-celo/attribution-tags, https://github.co
 - `verifyTx({ client, hash })` returns `{ codes, schemaId, ... } | null`; never throws; RPC errors look like `null`, so retry before calling a tx untagged.
 - verifyTx also decodes ERC-4337 handleOps and relayed intents through the Celo Orchestrator; credit goes to `sender`, not the relayer. Installed typings: `ORCHESTRATOR_ADDRESSES.celo = 0xAF140d0416A994Aebb3fA6212B16CE6700f09751` (Orchestrator 0.5.5; code present on mainnet, V0 log).
 - Docs warning: bundlers and meta-tx relayers can strip trailing bytes; verify onchain.
-- Programs credit only the **issued** code. Hackathon code not yet received.
+- Programs credit only the **issued** code. Issued code: `celo_a31db52de193` (Loops House event modal, 2026-12-04). `scripts/check-code.ts` builds suffix `0x63656c6f5f613331646235326465313933110080218021802180218021802180218021` and `fromDataSuffix` decodes it to `{"codes":["celo_a31db52de193"],"schemaId":0}`.
 - Docs vs SDK README discrepancy: docs page says "four functions"; package exports more. Harmless; we use the installed typings.
 - Unit tests `packages/chain/src/index.test.ts`: 4/4 pass (tag round-trip, no double tag, untagged → null, refuses to run without `ATTRIBUTION_CODE`).
 
@@ -88,8 +88,12 @@ Source: https://fx-docs.textilecredit.com (api/v2, rfq, aggregators, authenticat
 
 ## V10. MiniPay — OPEN (needs a deployed URL and Maris's phone; scheduled with Phase 3 web work unless Maris wants it earlier).
 
-## V11. Track requirement lists — OPEN
-The Loops House page for "Agents Open for Business" could not be found by web search (results show only participant repos and a celo-org/docs PR #2457 mentioning a $5,000 pool and the Dec 7 09:00 GMT deadline). Altana's own site mentions only a BNB hackathon prize. Need the page URL (it may need a login).
+## V11. Track requirement lists — OPEN (event page found, lists not yet copied)
+- Event page (login-gated): https://www.loops.house/agents-open-for-business/playground/ideate. Seen 2026-12-04 01:25 Lagos in a screenshot Maris supplied.
+- "Required for this event" modal: our Celo mainnet code is `celo_a31db52de193`. Paraphrase: tag every transaction before sending; untagged transactions never count.
+- Same modal, "Add your agent wallet": the wallet the agent sends tagged transactions from. It must stay the same for the whole event, and the score is tied to it. **Not saved yet.**
+- The Altana and Self track requirement lists were not visible in the screenshot.
+- Earlier note: the Loops House page for "Agents Open for Business" could not be found by web search (results show only participant repos and a celo-org/docs PR #2457 mentioning a $5,000 pool and the Dec 7 09:00 GMT deadline). Altana's own site mentions only a BNB hackathon prize. Need the page URL (it may need a login).
 
 ## x402 (Phase 5 only) — DOCS
 Source: https://docs.celo.org/build-on-celo/build-with-ai/x402. Facilitator `https://api.x402.celo.org` (`/settle` needs `X-API-Key`). cNGN settles via Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`); first payer sends `approve(Permit2, amount)`. x402 settlements are **not** tagged by the facilitator yet (attribution-tags README).
