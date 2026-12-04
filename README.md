@@ -1,5 +1,108 @@
 # tendr
 
-Own more. Worry less.
+**Own more. Worry less.**
 
-Work in progress for the Celo "Agents Open for Business" hackathon. See CLAUDE.md and docs/.
+tendr is an agent that looks after businesses and assets you own but don't run yourself. You give someone limited authority over money. tendr enforces the limits onchain, and you see every payment.
+
+Live: **https://gettendr.xyz** (Celo mainnet, chain 42220)
+
+## The problem
+
+For example (an illustration, not one of our users): a Nigerian working in London is building a house for their parents in Enugu. Today they send naira to a site manager and hope. Money for the roof becomes money for something else, and stages get paid before the work is done. The same trust gap exists for a keke or a car that a driver runs for you, and for a shop your staff run.
+
+## Named users
+
+[MARIS TO FILL: the real sender, site manager, contractor and verifier for M1, the asset owner, drivers and garage for M2, and the shop owner, staff and supplier for M3, with how each was reached.] Until this is filled in, every transaction in `docs/EVIDENCE.md` is our own test activity.
+
+## How it works
+
+One mandate engine, three modes. Each mode works the same way: the owner sets limits, someone works inside them, and tendr enforces those limits onchain.
+
+| Mode | Who works inside the limits | What tendr enforces |
+|---|---|---|
+| **M1 Building project** (lead) | contractor, verifier | Money is released one stage at a time, only to the contractor the owner fixed, only after the verifier the owner chose signs that the stage is done. No release can be more than that stage's amount. |
+| **M2 Vehicle and asset** | drivers, repair operator | Drivers pay the owner's wallet directly through a pay link with an expected daily or weekly amount. A missed payment alerts the owner. The repair operator can pay only approved garages, inside a weekly cap. |
+| **M3 Shop** | staff, customers | Staff can pay only approved suppliers, inside per-payment and period caps. Above a threshold, the owner must approve. Customer takings go straight to the owner's wallet through pay links, never through a staff account. |
+
+### The money path (M1)
+
+1. The owner's wallet is an [Altana](https://docs.altana.network) smart agentic wallet on Celo. The owner key stays in the owner's browser.
+2. The owner funds the wallet in USDT. [Textile FX](https://fx-docs.textilecredit.com) converts it to cNGN in one tagged swap, which the wallet sends itself.
+3. The owner creates the project on our policy contract **C1** ([`0x103fe41c…bf78`](https://celoscan.io/address/0x103fe41ce2f630dccd1703a2e8b9d0878db9bf78)), fixing the contractor, the verifier and the stage amounts.
+4. The owner grants the tendr agent an Altana session key that can call only `C1.pay` and `C1.releaseStage`, with an expiry. Revoking it is one transaction.
+5. The contractor marks a stage done. The verifier signs an EIP-712 confirmation. The agent checks it, and C1 checks it again onchain before paying the contractor.
+
+Altana session keys can restrict which contract and function the agent calls, but not who receives tokens (`docs/VERIFIED.md` V6). That is why C1 exists: it holds the payee allowlist, the caps, the stages and the verifier check. LLMs are never involved in moving money. Every decision is deterministic code plus onchain checks.
+
+## Architecture
+
+```
+owner browser (owner key, Altana SDK)  ──execute──▶  Altana wallet (EIP-7702)  ──▶  C1 TendrMandates  ──▶  payees
+                                                          ▲ session key (C1 calls only)
+tendr server (Fastify + SQLite + bot) ── agent signs ─────┘
+payers / operators / contractors / verifiers: their own wallet (MiniPay or any injected wallet)
+```
+
+- `contracts/`: C1 `TendrMandates.sol` (Foundry, OpenZeppelin ECDSA/EIP-712). 30 Foundry tests: double release, wrong caller, wrong signer, unlisted payee, over per-payment cap, over period cap, paused, replay on another mandate, expired.
+- `apps/api`: Fastify API, mandate engine (C5), pay links and receipts, Telegram bot (grammY), SQLite (`node:sqlite`). 30 Vitest tests.
+- `apps/web`: Vite + React, mobile-first. Pages: owner dashboard, new project/vehicle/shop, fund, pay link, operator, contractor claim, verifier confirm, pay, receipt.
+- `packages/chain`: viem client, attribution tag helpers. `packages/altana`: session grant/pay/revoke. `packages/textile`: keyless RFQ quote and checks.
+- `scripts/`: one spike per verification gate, plus `evidence.ts`.
+
+Every call to an outside service was checked against official docs first. Sources and findings are in [`docs/VERIFIED.md`](docs/VERIFIED.md), and design choices are in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+## Track mapping, with proof
+
+| Track | Requirement | Proof |
+|---|---|---|
+| Textile FX: Stablecoin Corridors | Tagged Textile conversion in the product flow | USDT→cNGN swap sent by the Altana wallet: [`0x0cd9ea1f…5069`](https://celoscan.io/tx/0x0cd9ea1f1980e2c7cb9a6a1d048486514f02df84a7f091c101ec7f38a7515069), verifyTx `altana,celo_a31db52de193` |
+| | Local stablecoin reaches a recipient | cNGN stage releases to the contractor: [`0x4c473297…fe9f`](https://celoscan.io/tx/0x4c47329726725d0bf09586f14c760c36cb183924c289ef77b4b688208b87fe9f), [`0xdcecc726…d2e8`](https://celoscan.io/tx/0xdcecc726d42d5966fb0cd5fa9d0ca945bd77db1a5a1f74b40aeb0fe4ce49d2e8). The recipient so far is our own test wallet: see Limitations. |
+| Altana: Smart Agentic Wallets | Agent acts from an Altana wallet under a capped, expiring, revocable session key | Grant [`0x019e5549…a23f`](https://celoscan.io/tx/0x019e5549f88b5c9e5c57022b29acd0b756c9decda123cdef20164a64b2a8a23f), agent payment [`0x1b246b1c…0fe3`](https://celoscan.io/tx/0x1b246b1c19de81f095462c30a3174a1aa25fe0b28220977fe5ac6a1763f80fe3), over-cap payment reverted onchain [`0xee96efc3…f2f3`](https://celoscan.io/tx/0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3), revoke [`0xf899433c…e98f`](https://celoscan.io/tx/0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f) |
+| All tracks | ERC-8004 identity | agentId 10243, registration [`0xc2364719…72a2`](https://celoscan.io/tx/0xc236471937b1dd3de3f65e5c402e9be9e20ee92b53e4a5a8f9981b58a85672a2) |
+| Self Agent ID | Not entered | Registration needs a passport scan that hasn't been done, and the human check failed gate G3 (`docs/VERIFIED.md`). |
+
+Every tagged transaction we know of is listed in [`docs/EVIDENCE.md`](docs/EVIDENCE.md). That file is rebuilt and re-checked onchain by `scripts/evidence.ts`.
+
+## Run it yourself
+
+Requires Node 22+ and pnpm 10.
+
+```
+pnpm install
+cp .env.example .env      # fill CELO_RPC_URL, ATTRIBUTION_CODE, AGENT_MASTER_KEY (random 32 bytes), C1_ADDRESS
+pnpm build                # builds the web app
+pnpm start                # API + web on :8787
+pnpm test                 # API and package tests
+cd contracts && forge test
+```
+
+Optional: `TELEGRAM_BOT_TOKEN`. With `PUBLIC_BASE_URL` set to an https URL, the bot uses a webhook and needs `TELEGRAM_WEBHOOK_SECRET`. Without it, the bot uses long polling.
+
+A non-technical walkthrough is in [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md).
+
+## Limitations, said plainly
+
+- **No independent users yet.** Every transaction so far comes from our own test wallets. The real count will be stated here, without padding.
+- **The owner key lives in the owner's browser** (localStorage). Altana's passkey wallets would avoid this. We didn't ship them because there is no documented way for a passkey wallet to sign Textile's quote request, and testing costs about 11 CELO (`docs/VERIFIED.md` V12–V13, `docs/BACKLOG.md`).
+- **A new Altana wallet costs about 11 CELO** for its one-time onchain key registration ([top-up tx](https://celoscan.io/tx/0x44c944659515bf67bb47a86fa840dc6d2dd7d1213add2d8253ae069211588202)). Each later action costs about 0.1–0.3 CELO in relay fees.
+- **Altana session grants and revokes don't carry our attribution tag.** Payments and swaps through the wallet do (`altana,celo_a31db52de193`).
+- **Telegram alerts** are built and tested offline, but the live bot isn't connected yet. Until then, alerts appear in the dashboard's activity list.
+- **MiniPay** has not been tested (gate G5 is open).
+- tendr only sees payments made through its own pay links. It cannot see cash or bank transfers.
+- Not built: custody, fiat on- and off-ramps, KYC, disputes beyond hold and revoke, multi-contractor projects (`docs/BACKLOG.md`).
+
+## Threat model
+
+**Funds and keys.** tendr is non-custodial. Money sits in the owner's Altana wallet and moves only through C1. The server holds only the agent's session keys, derived per wallet from `AGENT_MASTER_KEY`. That key can call only `C1.pay` and `C1.releaseStage`, and only until it expires. C1 enforces the payee allowlist, per-payment and period caps, the stage amounts, the fixed contractor and the verifier's EIP-712 signature. So a stolen server can at worst pay approved payees within their caps, or release a stage the verifier has already signed. It can never pay an outside address. The owner can revoke the key in one transaction, and can put a project on hold.
+
+**Requests and replay.** Every write to the API is a `personal_sign` by the acting wallet over the action, its body and a timestamp. It must be at most 10 minutes old and is rejected if seen before. Payment requests carry a nonce, so they are idempotent, and C1 rejects a request ID it has already seen. Releases are once per stage onchain. The API is rate-limited (120 requests per minute per IP). The Telegram webhook checks Telegram's secret header. A Telegram chat acts as the owner only after it was linked with a single-use, 15-minute code that only the owner's signature can create.
+
+**What is not protected.** If the owner's browser or device is compromised, the owner key is exposed. A verifier who colludes with the contractor can confirm unfinished work; the owner's defences are choosing the verifier, holding releases, and the stage cap. The server's SQLite database holds Telegram chat IDs and wallet addresses only, with no other personal data.
+
+## Regulation
+
+tendr does not hold users' keys or funds. Nigeria's CBN virtual asset rules took effect on 5 Nov 2026. We do not claim tendr is compliant with them or exempt from them: being non-custodial does not by itself make it compliant.
+
+## Licences
+
+Code in this repo was written during the hackathon (from 20 Nov 2026). Dependencies and their licences: viem (MIT), @celo/attribution-tags (MIT), @altananetwork/sdk (Apache-2.0), fastify, @fastify/static, @fastify/rate-limit (MIT), grammY (MIT), React and React DOM (MIT), Vite (MIT), OpenZeppelin Contracts (MIT), Foundry forge-std (MIT/Apache-2.0), dotenv (BSD-2-Clause), tsx and Vitest (MIT).
