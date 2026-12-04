@@ -14,3 +14,4 @@
 | D10 | 2026-12-04 | Maris approved in chat: Textile swap of exactly 1.00 USDT, plus about USD 0.10 per transaction in gas and Altana relay fees. Planned build wallet funding: 0.5 CELO + 2.00 USDT. | CLAUDE.md §3.C.11 needs written approval above USD 1. | n/a |
 | D11 | 2026-12-04 | Maris approved in chat: pay the Altana Celo KeyStore registration fee (~10.07 CELO) for one test owner wallet 0xeE74ba886b522bC62415476B9A9B3363C925ef9A. | Needed to finish V5/V7. | no (fee spent) |
 | D12 | 2026-12-04 | Maris approved raising Altana grant spend to ~11.03 CELO (10.046 KeyStore fee + 0.988 relay fee); 0.7 CELO moved from build wallet to test owner. | Quote from quoteGrantSession. | no |
+| D13 | 2026-12-04 | Telegram check V9 skipped for now at Maris's request; to be done before Phase 3. | Maris instruction. | yes |
