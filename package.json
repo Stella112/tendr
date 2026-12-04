@@ -15,5 +15,9 @@
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@celo/attribution-tags": "0.7.0",
+    "viem": "2.58.8"
   }
 }
