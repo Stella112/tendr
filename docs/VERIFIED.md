@@ -175,3 +175,21 @@ Sources: @altananetwork/sdk 1.2.0 `dist/internal/signer.d.ts` and `dist/createPa
 - Attempt 2: polling made retry-safe; Maris scanned and the Self app declined the request several times. The cause is not known (not reported to us). Stopped at Maris's request. No agent registered, no key stored.
 - Status: OPEN. Self track not entered until a registration succeeds.
 - 2026-12-04 23:57 Lagos, screenshot from Maris: the event page header now shows "CELO ✓ ALL SET" (agent wallet saved; the saved address is not visible in the screenshot, and the one suggested was 0xDeB7C9F7DBa79274872CDc4b0F878E9618fd598f). The "Smart Agentic Wallets | Altana" track is selected; its requirement list is still not visible on that view.
+
+## V11 (continued). Altana track requirements (copied 2026-12-05 from the Loops House event page text Maris pasted)
+Requirements, verbatim:
+- "Agent acts from an Altana wallet on Celo mainnet"
+- "At least one session key with a spend cap, contract allowlist, or expiry, shown in the demo"
+- "The demo shows a revoke transaction and the agent being stopped"
+- "ERC-8004 identity"
+Also on the page: XP is credited to "the Altana wallet you built with (the address registered on the Keystore), so include that address in your submission". Product reviews (optional, one per team) go to the SDK - Bug Report channel in Altana's Telegram, with a tx hash from the Altana wallet, then the review link goes in the submission.
+Event rules seen on the same page: every entry registers on ERC-8004; public repo; attribution tag in every counted tx; x402 sellers register their PayTo address; sponsored gas is not a builder contribution. Self Agent ID track needs "payments through x402"; Agent Vault is a separate track (not entered, CLAUDE.md).
+
+Check against tendr (evidence above in this file):
+| Requirement | Status | Evidence |
+|---|---|---|
+| Agent acts from an Altana wallet on mainnet | MET | agent payment `0x1b246b1c…0fe3`, stage releases `0x4c473297…fe9f`, `0xdcecc726…d2e8`; sender = Altana wallet 0xeE74…ef9A |
+| Session key with cap, allowlist or expiry | MET onchain; demo video NOT yet recorded | grants `0x019e5549…a23f` (calls only C1.pay, expiry), `0xd3ee68da…ac2c` (pay + releaseStage only) |
+| Revoke tx and agent stopped | MET onchain; demo video NOT yet recorded | revoke `0xf899433c…e98f`, next agent pay refused ("Key hash … is unknown") |
+| ERC-8004 identity | MET | agentId 10243, `0xc2364719…72a2` |
+Altana wallet for XP (registered on the Keystore): `0xeE74ba886b522bC62415476B9A9B3363C925ef9A`.
