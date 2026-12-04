@@ -91,6 +91,19 @@ A non-technical walkthrough is in [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md)
 - tendr only sees payments made through its own pay links. It cannot see cash or bank transfers.
 - Not built: custody, fiat on- and off-ramps, KYC, disputes beyond hold and revoke, multi-contractor projects (`docs/BACKLOG.md`).
 
+## Vision (not built yet)
+
+Everything in this section is future work. None of it exists in the code today.
+
+tendr's long-term aim is to be the financial operating system for things people own but don't run themselves: shops, vehicles, boats, rental property, equipment. The same engine of owner-set limits, enforced onchain, would extend to:
+
+- **Shops:** matching recorded sales to payments and stock, credit and refund permissions, keeping restocking and operating money aside before any surplus can be withdrawn or converted to USDT, and simple income and expense reports.
+- **Vehicles and assets:** rental, revenue-share and hire-purchase agreements that both sides confirm, repayment progress (financial progress only, not a transfer of legal ownership), maintenance reserves, security deposits and refunds, and a portable payment history an operator can show others.
+- **Invoices:** reading an invoice from a photo or voice note to *prepare* a payment request. Any model would only draft; deterministic rules and onchain limits would still decide and pay.
+- **Channels:** WhatsApp alerts and commands beyond the shareable receipt link.
+
+Not planned as part of this hackathon entry: Agent Vault, bank-alert verification (tendr can't see bank transfers or cash), and autonomous restocking.
+
 ## Threat model
 
 **Funds and keys.** tendr is non-custodial. Money sits in the owner's Altana wallet and moves only through C1. The server holds only the agent's session keys, derived per wallet from `AGENT_MASTER_KEY`. That key can call only `C1.pay` and `C1.releaseStage`, and only until it expires. C1 enforces the payee allowlist, per-payment and period caps, the stage amounts, the fixed contractor and the verifier's EIP-712 signature. So a stolen server can at worst pay approved payees within their caps, or release a stage the verifier has already signed. It can never pay an outside address. The owner can revoke the key in one transaction, and can put a project on hold.
