@@ -37,3 +37,27 @@ For each tester, note:
 - the receipt link
 
 Don't count team members, wallets you funded, or more than one wallet per person. Judges check this.
+
+---
+
+## Messages for the other roles
+
+Each of these people should be someone real, outside the team, using their own wallet. Write down who they are for the README.
+
+**Contractor (building project)**
+Hi [name], I'm testing tendr, which pays builders stage by stage. I've set you as the contractor on a small test project. When I tell you, open this link in your wallet app: [CONTRACTOR LINK]. Tap **Stage 1 is finished** and sign (it costs nothing). After the verifier confirms, a small cNGN payment arrives in your wallet. Your wallet address is all I need.
+
+**Verifier (building project)**
+Hi [name], you're the verifier on my test project. When the contractor says stage 1 is done, open this link in your wallet app: [VERIFIER LINK], and tap **I checked it: confirm with one signature**. Your signature is what releases the money, so only sign when the work is done (for the test, I'll tell you when). It costs you nothing.
+
+**Driver (hire-purchase)**
+Hi [name], I'm testing a hire-purchase tracker. Open this link in your wallet app: [AGREEMENT LINK]. Read the terms, tap **I am the operator: I agree to these terms**, then tap **Pay an instalment** and pay the small amount shown from your own wallet. You'll see how much has been paid and what's left.
+
+**Shop staff**
+Hi [name], you're staff on my test shop. Open [OPERATOR LINK] in your wallet app and request a payment to [SUPPLIER] for [AMOUNT], with invoice number [NUMBER]. You can type it or tap the microphone and say it. Small amounts are paid at once; bigger ones wait for my approval.
+
+**Supplier or garage**
+Hi [name], I'd like to pay you a tiny test amount in cNGN through tendr. Please send me your Celo wallet address (MiniPay works). Nothing else is needed.
+
+**Customer (shop takings)**
+Use the main pay-link message above, with your shop's pay link.

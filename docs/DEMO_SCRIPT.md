@@ -42,3 +42,35 @@ The Altana track requires two things to be **shown**: a session key with a spend
 **Optional extra scene (Textile track, about 20 s):** on **Protect money**, show the surplus figure, then **Convert surplus to USDT**, **Get quote**, **Convert now**. Say: "Surplus naira goes back to dollars through Textile FX in one tagged swap. Protected money never moves."
 
 **After recording:** paste the grant, payment, blocked and revoke transaction hashes into `docs/EVIDENCE.md`, or give them to Claude to add.
+
+---
+
+# One short video per mode
+
+The main video above uses the vehicle repair wallet. Record these as separate clips of about 1 minute each, or add them after scene 4. Each needs **real people in the other roles** (on their own phones and wallets) if they are to count as named users: a contractor and a verifier, a driver, shop staff, a supplier and a customer.
+
+## Diaspora building project (M1, the lead story)
+Roles: you (the sender abroad), a **contractor**, and a **verifier** (for example a relative or engineer who visits the site).
+1. **New project:** set the name (for example "Mum's house, Enugu"), 2 stages with small amounts (for example 300 and 400 cNGN), the contractor's wallet and the verifier's wallet. Tap **Create project**. *Say:* "Only this contractor can be paid, and only after this verifier confirms."
+2. **Fund:** convert 1 USDT to cNGN with **Get quote**, then **Convert now**. Show the Textile rate and the tagged transaction. *Say:* "Dollars become naira stablecoin on Textile FX, inside my own wallet."
+3. **Contractor** opens their link and taps **Stage 1 is finished**. Show the Telegram alert.
+4. **Verifier** opens their link after seeing the work and taps **I checked it: confirm with one signature**. The agent releases stage 1 to the contractor. Show **Released**, Celoscan, and the Telegram alert.
+5. *Optional:* tap **Hold releases** to show you can pause the project at any time.
+*Say:* "The roof money can only become roof money."
+
+## Hire-purchase / rent-to-own (vehicle)
+Roles: you (the owner) and the **driver** (operator).
+1. **New agreement:** choose hire-purchase, enter the asset (for example "Keke, LG 123 XY"), the driver's wallet, the total, the instalment (for example 500 cNGN weekly) and the grace period. Tap **Create agreement**.
+2. **Driver** opens the agreement link and taps **I am the operator: I agree to these terms** (one signature).
+3. **Driver** taps **Pay an instalment** and pays from their own wallet. Show the progress bar (paid, what's outstanding, percent) and the Telegram alert.
+*Say:* "Both sides signed the same terms. Every instalment is confirmed onchain and tracked. This is payment progress, not a legal ownership transfer."
+
+## Shop (M3)
+Roles: you (the owner), **staff**, a **supplier**, and a **customer**.
+1. **Customer pays takings straight to you:** a customer pays your shop's pay link from their wallet, then opens the receipt. *Say:* "Takings never pass through a staff account."
+2. **Staff pays a supplier inside the caps:** on the operator page, staff request a payment to an approved supplier with the invoice number. It's **Paid**. A larger amount is **sent to you for approval**; tap **Approve** in the dashboard or `/approve` in Telegram.
+3. **Stock:** staff record a sale; when stock reaches the restock level, the automatic restock order pays the supplier. Show the Telegram alert.
+4. **Report:** open **Money in and out** to show takings, supplier payments, and sales against takings.
+*Say:* "My staff can run the shop. They just can't move my money outside the rules."
+
+Costs: all of these run from the test wallet with amounts under $1 each. Creating a project or mandate and each payment cost a little CELO in fees.
