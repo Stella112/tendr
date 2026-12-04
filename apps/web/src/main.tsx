@@ -77,7 +77,7 @@ function Dashboard() {
     <nav><a className="btn" href="#/new/project">New project</a><a className="btn" href="#/new/vehicle">Vehicle</a><a className="btn" href="#/new/shop">Shop</a></nav>
     <nav><a className="btn secondary" href="#/fund">Fund: USDT → cNGN</a><a className="btn secondary" href="#/new/paylink">New pay link</a></nav>
     <nav><a className="btn secondary" href="#/new/agreement">Hire-purchase / rental</a><a className="btn secondary" href="#/report">Money in and out</a></nav>
-    <nav><a className="btn secondary" href="#/shop">Shop credit and refunds</a></nav>
+    <nav><a className="btn secondary" href="#/shop">Shop credit and refunds</a><a className="btn secondary" href="#/reserves">Protect money</a></nav>
     <div className="card">
       <h2>Agent key</h2>
       {s && !s.revoked ? <p>Active until {new Date(s.expiry * 1000).toLocaleString()}</p> : <p className="mut">{s?.revoked ? "Revoked." : "Not granted yet."} The agent can only call tendr's payment contract, never move tokens directly.</p>}
@@ -315,6 +315,33 @@ function StaffPage({ owner }: { owner: string }) {
     {b.res && <Ok>Sent to the owner for approval.</Ok>}<Err m={b.err} /></div></>;
 }
 
+
+function ReservesPage() {
+  const acct = ownerAccount();
+  const { d, err, reload } = useLoad(async () => acct ? Promise.all([api(`/api/owner/${acct.address}/allocation`), api(`/api/owner/${acct.address}`)]) : null, []);
+  const [rows, setRows] = useState<{ name: string; amount: string; mandateId: string }[] | null>(null);
+  const a = useAction<any>();
+  useEffect(() => { if (d && rows === null) { const c = d[0].find((x: any) => x.symbol === "cNGN");
+    setRows(c.reserves.length ? c.reserves.map((r: any) => ({ name: r.name, amount: fmt(r.amount), mandateId: r.mandateId ?? "" })) : [{ name: "restocking", amount: "", mandateId: "" }, { name: "operating", amount: "", mandateId: "" }, { name: "emergency", amount: "", mandateId: "" }]); } }, [d]);
+  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/">Home</a></p></div>;
+  return <>{d && d[0].map((t: any) => <div key={t.symbol} className="card"><h2>{t.symbol}</h2>
+      <div className="row"><span>In your wallet</span><b>{t.balance === null ? "?" : fmt(t.balance)}</b></div>
+      {t.reserves.map((r: any) => <div key={r.name} className="row"><span>Protected: {r.name}{r.mandateId ? ` (for ${r.mandateId})` : ""}</span><span>{fmt(r.amount)}</span></div>)}
+      {t.stageMoney !== "0" && <div className="row"><span>Protected: project stages not yet released</span><span>{fmt(t.stageMoney)}</span></div>}
+      <div className="row"><span>Available surplus</span><b>{t.surplus === null ? "?" : fmt(t.surplus)}</b></div></div>)}
+    <div className="card"><h1>Protect money (cNGN)</h1>
+      <p className="mut">The agent never pays from protected money. A reserve can be given to one mandate (for example restocking to your supplier wallet), and only that mandate may spend it. You can still move your own money yourself.</p>
+      {rows?.map((r, i) => <div key={i} className="card">
+        <Field label="Name" value={r.name} set={(v) => setRows(rows.map((x, j) => j === i ? { ...x, name: v } : x))} />
+        <Field label="Amount (cNGN)" value={r.amount} set={(v) => setRows(rows.map((x, j) => j === i ? { ...x, amount: v } : x))} type="number" />
+        <label>Only this mandate may spend it</label><select value={r.mandateId} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, mandateId: e.target.value } : x))}>
+          <option value="">None</option>{d?.[1].mandates.map((m: any) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></div>)}
+      <button className="secondary" onClick={() => setRows([...(rows ?? []), { name: "", amount: "", mandateId: "" }])}>Add a reserve</button>
+      <button disabled={a.busy} onClick={() => a.run(async () => { const r = await api("/api/reserves", await ownerSigned("set-reserves", { token: "cNGN",
+        reserves: (rows ?? []).filter((x) => x.name.trim() && x.amount.trim()).map((x) => ({ name: x.name.trim(), amount: parse6(x.amount).toString(), mandateId: x.mandateId || undefined })) })); reload(); return r; })}>{a.busy ? "Saving…" : "Save"}</button>
+      {a.res && <Ok>Saved.</Ok>}<Err m={a.err || err} /></div></>;
+}
+
 // ---------------- Phone wallet pages ----------------
 function Operator({ id }: { id: string }) {
   const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
@@ -391,6 +418,7 @@ function App() {
   else if (p0 === "report") page = <ReportPage />;
   else if (p0 === "staff") page = <StaffPage owner={p1} />;
   else if (p0 === "shop") page = <ShopPage />;
+  else if (p0 === "reserves") page = <ReservesPage />;
   else if (p0 === "fund") page = <Fund />;
   else if (p0 === "mandate") page = <MandateView id={p1} />;
   else if (p0 === "project") page = <ProjectView id={p1} />;

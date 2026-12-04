@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { publicKeyToAddress } from "viem/accounts";
-import { getAddress, isAddress, keccak256, toHex, type Address, type Hex } from "viem";
+import { erc20Abi, getAddress, isAddress, keccak256, toHex, type Address, type Hex } from "viem";
 import { publicClient, TOKENS } from "@tendr/chain";
 import { openDb, type Db } from "./db";
 import { checkAuth, HttpError } from "./auth";
@@ -18,6 +18,7 @@ import { STAGE_TYPES } from "./engine";
 import { progress, termsText, type Agreement } from "./agreements";
 import { ledgerEntries, periodStart, summarise, reportText } from "./ledger";
 import { checkCredit, checkRefund } from "./credit";
+import { checkReserves, surplus, type Reserve } from "./reserves";
 
 const fmt = (v: bigint | string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") || "0"}`.replace(/\.0$/, ""); };
 const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN" : t.toLowerCase() === TOKENS.USDT.toLowerCase() ? "USDT" : "tokens";
@@ -153,9 +154,27 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     return r2j(r);
   });
 
+  // ---- Protected money: named reserves and unreleased project stages ----
+  const reservesOf = (owner: string, token: string): Reserve[] => (db.prepare("SELECT name, amount, mandate_id FROM reserves WHERE owner = ? AND token = ? ORDER BY rowid").all(lc(owner), lc(token)) as any[])
+    .map((r) => ({ name: r.name, amount: BigInt(r.amount), mandateId: r.mandate_id }));
+  const unreleasedStages = (owner: string, token: string) => (db.prepare("SELECT s.amount FROM stages s JOIN projects p ON p.id = s.project_id WHERE p.owner = ? AND p.token = ? AND p.revoked = 0 AND s.state NOT IN ('Released', 'Revoked', 'Expired')").all(lc(owner), lc(token)) as any[])
+    .reduce((t, x) => t + BigInt(x.amount), 0n);
+  const balanceOf = async (token: string, wallet: string) => BigInt(await (pc as any).readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [wallet] }));
+  async function reserveCheck(owner: string, wallet: string, token: string, amount: bigint, mandateId: string | null, exceptStage = 0n) {
+    const rs = reservesOf(owner, token); const st = unreleasedStages(owner, token) - exceptStage;
+    if (!rs.length && st <= 0n) return { ok: true as const };
+    return checkReserves(await balanceOf(token, wallet), amount, rs, st, mandateId);
+  }
+
   async function settle(requestId: Hex) {
     const e = engine();
     const r = e.requests.get(requestId)!; const m = e.mandates.get(r.mandateId)!;
+    const rc = await reserveCheck(m.owner, m.wallet, m.token, r.amount, m.id);
+    if (!rc.ok) {
+      r.state = "Blocked"; r.reason = rc.reason; saveRequest(db, r);
+      await alert(db, m.owner, "Blocked", requestId, `Blocked: ${fmt(r.amount)} ${sym(m.token)} to ${m.payees.get(lc(r.payee)) ?? r.payee}. Reason: ${rc.reason}.`);
+      return r2j(r);
+    }
     const out = await agent.pay(m.wallet, m.c1MandateId, r.payee, r.amount, requestId);
     e.settle(requestId, out.ok ? { ok: true, txHash: out.txHash } : { ok: false, message: out.message });
     const s = e.requests.get(requestId)!; saveRequest(db, s);
@@ -206,6 +225,9 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const meta = db.prepare("SELECT name, owner, held FROM projects WHERE id = ?").get(projectId) as any;
     const st = db.prepare("SELECT signature FROM stages WHERE project_id = ? AND idx = ?").get(projectId, idx) as any;
     try { e.releasable(projectId, idx); } catch (x) { return { state: "Confirmed", note: (x as Error).message }; }
+    const pt = db.prepare("SELECT token, wallet FROM projects WHERE id = ?").get(projectId) as any;
+    const rc = await reserveCheck(meta.owner, pt.wallet, pt.token, p.stages[idx].amount, null, p.stages[idx].amount);
+    if (!rc.ok) { await alert(db, meta.owner, "Blocked", `${projectId}:${idx}`, `${meta.name}: release of stage ${idx + 1} blocked: ${rc.reason}.`); return { state: "Confirmed", note: rc.reason }; }
     const out = await agent.release(p.wallet, p.c1ProjectId, idx, st.signature);
     if (out.ok) {
       saveStage(db, projectId, idx, "Released", { txHash: out.txHash });
@@ -280,6 +302,33 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       entries: r.entries.slice(0, 200).map((e) => ({ ...e, amount: s(e.amount), symbol: sym(e.token) })) };
   });
 
+
+  // ---- Reserves ----
+  app.post("/api/reserves", async (req: any) => {
+    const { signer, body } = await auth("set-reserves", req);
+    const token = lc(body.token === "USDT" ? TOKENS.USDT : TOKENS.cNGN);
+    const list = Array.isArray(body.reserves) ? body.reserves.slice(0, 10) : [];
+    db.prepare("DELETE FROM reserves WHERE owner = ? AND token = ?").run(signer, token);
+    for (const r of list) {
+      const name = String(r.name ?? "").trim().slice(0, 30); const amount = BigInt(r.amount ?? 0);
+      if (!name || amount < 0n) throw new HttpError(400, "each reserve needs a name and an amount of 0 or more");
+      const mid = r.mandateId ? String(r.mandateId) : null;
+      if (mid && !(db.prepare("SELECT 1 FROM mandates WHERE id = ? AND owner = ?").get(mid, signer))) throw new HttpError(400, `${mid} is not your mandate`);
+      db.prepare("INSERT INTO reserves (owner, token, name, amount, mandate_id) VALUES (?,?,?,?,?)").run(signer, token, name, amount.toString(), mid);
+    }
+    await alert(db, signer, "Reserves", sym(token), `Protected money updated: ${list.map((r: any) => `${r.name} ${fmt(BigInt(r.amount ?? 0))}`).join(", ") || "none"} ${sym(token)}.`);
+    return { ok: true };
+  });
+  app.get("/api/owner/:wallet/allocation", async (req: any) => {
+    const w = lc(addr(req.params.wallet, "wallet")); const out: any[] = [];
+    for (const [symb, token] of [["cNGN", TOKENS.cNGN], ["USDT", TOKENS.USDT]] as const) {
+      const rs = reservesOf(w, token); const st = unreleasedStages(w, token);
+      const bal = await balanceOf(token, w).catch(() => null);
+      out.push({ symbol: symb, balance: bal?.toString() ?? null, reserves: rs.map((r) => ({ ...r, amount: r.amount.toString() })), stageMoney: st.toString(),
+        surplus: bal === null ? null : surplus(bal, rs, st).toString() });
+    }
+    return out;
+  });
 
   // ---- Credit sales and refunds (shop) ----
   const repaidOn = (paylinkId: string) => (db.prepare("SELECT amount FROM receipts WHERE paylink_id = ?").all(paylinkId) as any[]).reduce((s, r) => s + BigInt(r.amount), 0n);

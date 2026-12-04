@@ -15,7 +15,7 @@ function setup(payOk = true) {
   const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001", sessionPublicKey: () => "0x04",
     pay: async () => { calls.push("pay"); return payOk ? { ok: true, txHash: `0x${"ab".repeat(32)}` } : { ok: false, code: "unknown", message: "0xa0a30653. Try again" }; },
     release: async () => ({ ok: true, txHash: `0x${"cd".repeat(32)}` }) };
-  const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "mandates"
+  const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "balanceOf" ? 250_000_000n : functionName === "mandates"
     ? [owner.address, "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f", 150_000_000n, 250_000_000n, 604800n, 9_999_999_999n, 0n, 0n, false, false] : true };
   const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent });
   db.prepare("INSERT INTO sessions (wallet, key_address, serialized, expiry) VALUES (?,?,?,?)").run(owner.address.toLowerCase(), "0x01", "{}", 9_999_999_999);
@@ -156,5 +156,19 @@ describe("api", () => {
     expect((await post("/api/refunds", owner, "request-refund", { receiptId: "rc", amount: "1000001", reason: "again" })).json().error).toBe("refund would be more than the original payment");
     expect((await post(`/api/refunds/${f.id}/reject`, operator, "reject-refund", {})).statusCode).toBe(403);
     expect((await post(`/api/refunds/${f.id}/reject`, owner, "reject-refund", {})).json().state).toBe("Rejected");
+  });
+  it("reserves: a payment that would dip into protected money is blocked before the agent pays", async () => {
+    const { app, calls } = setup();
+    const post = async (url: string, who: typeof owner, action: string, body: any) => app.inject({ method: "POST", url, payload: await signed(who, action, body) });
+    await post("/api/mandates", owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "vehicle", approvalThreshold: "150000000", payees: [{ address: garage, label: "Garage" }] });
+    // wallet holds 250 cNGN (fake chain); 200 protected for other uses leaves a 50 surplus
+    expect((await post("/api/reserves", owner, "set-reserves", { token: "cNGN", reserves: [{ name: "restocking", amount: "150000000" }, { name: "emergency", amount: "50000000" }] })).statusCode).toBe(200);
+    const over = (await post("/api/requests", operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "60000000", nonce: "r1" })).json();
+    expect(over).toMatchObject({ state: "Blocked", reason: "would dip into protected money (restocking, emergency)" });
+    const ok = (await post("/api/requests", operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "50000000", nonce: "r2" })).json();
+    expect(ok.state).toBe("Paid");
+    expect(calls).toEqual(["pay"]);
+    const a = (await app.inject({ method: "GET", url: `/api/owner/${owner.address}/allocation` })).json();
+    expect(a[0]).toMatchObject({ symbol: "cNGN", balance: "250000000", surplus: "50000000" });
   });
 });

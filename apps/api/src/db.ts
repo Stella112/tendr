@@ -34,6 +34,7 @@ export function openDb(path: string) {
       paylink_id TEXT NOT NULL, due INTEGER NOT NULL, state TEXT NOT NULL, reason TEXT, overdue_alerted INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS refunds (id TEXT PRIMARY KEY, owner TEXT NOT NULL, receipt_id TEXT NOT NULL, payer TEXT NOT NULL, amount TEXT NOT NULL, token TEXT NOT NULL,
       reason TEXT NOT NULL, requested_by TEXT NOT NULL, state TEXT NOT NULL, tx_hash TEXT, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS reserves (owner TEXT NOT NULL, token TEXT NOT NULL, name TEXT NOT NULL, amount TEXT NOT NULL, mandate_id TEXT, PRIMARY KEY (owner, token, name));
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `);
   // Columns added after launch: add them to an existing database, ignore if already there.
