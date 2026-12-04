@@ -1,0 +1,4 @@
+owner=0xeE74ba886b522bC62415476B9A9B3363C925ef9A sessionKeyAddr=0x856441d8ce486512A8078C1d9ad449e337240791
+revoke={"keyId":"0xafea67f96f9e0e0d7800f7f8b17c5c455b4adb2927f090c4ee6e612fe0e68ae7","status":"revoked","legs":[{"chainId":42220,"kind":"account","status":"CONFIRMED","transactionHash":"0xaeaba741927bceab51454568a6260ad16f33ba02372906875650c40d1d08bcb8"},{"chainId":42220,"kind":"registry","status":"SKIPPED","reason":"not registered (or already revoked)"}],"cacheSync":{},"transactionHash":"0xaeaba741927bceab51454568a6260ad16f33ba02372906875650c40d1d08bcb8","statusCode":200,"callsId":"0x3e56ea1ba49db4d85ddeb7483babd0bbe8b7f6647834f0b8eee3646254f156fe"}
+after-revoke 0.01 to build: THREW code=unknown msg=Key hash 0x87460b05e5b68f3b6d9596326af7d8d4b2f7168727180e0873aa93a1e5c413ae is unknown. Try again; the debug log has the whole failure.
+owner CELO=1.374020438411232 USDT=0.34

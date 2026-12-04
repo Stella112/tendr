@@ -116,3 +116,15 @@ Test owner `0xeE74ba886b522bC62415476B9A9B3363C925ef9A` (generated, key in .env)
 - So on Celo a new Altana wallet's first action needs ~10.07 CELO KeyStore fee (SDK `registrationValueFor`, "registration fees are always paid in the chain's native token"). Unknown whether refundable.
 - The relay request showed the session permission encoding: call `{selector 0xa9059cbb, to USDT}`, spend `{USDT 0x30d40/day}`, plus an auto CELO fee cap 1 CELO/day and a call to Orchestrator `0xaf14…9751` — confirms Altana txs go through the Orchestrator that verifyTx decodes (G4 likely OK, unproven).
 - Permissions are selector+contract only: recipient restriction not possible natively (V6 answer from SDK types `CallPermission = {signature,to}`). C1 needed.
+
+### V5 / V6 / V7 Altana — rerun after funding (D11, D12)
+- Real cost (quoteGrantSession): KeyStore root registration 10.046 CELO + relay fee 0.988 CELO = 11.033 CELO. Top-up `0x44c944659515bf67bb47a86fa840dc6d2dd7d1213add2d8253ae069211588202`.
+- First grant attempt with 10.5 CELO: relay code 300 before inclusion, nothing spent (nonce 0).
+- **Wallet + session grant — PASS:** `register:false`, calls `[{to: USDT, signature: transfer(address,uint256)}]`, spend 0.20 USDT/day, expiry 24 h. Tx `0x1adf608b96cbced50e68913836401b86190531e5f41a8b30f540b9ada0c5da8e`. Owner admin = 0xeE74…ef9A (EIP-7702 wallet at same address). SDK also adds a 1 CELO/day native fee cap and an Orchestrator call permission.
+- **Spend inside cap — PASS:** 0.05 USDT, tx `0x4f4cf5831ad4ea34c11e08f3a9717793d7a316ccfdb4e403a964d255b5716828`.
+- **Spend over cap — REJECTED, but at the relay before inclusion** (`spend_limit_exceeded`), no tx hash. Not an onchain revert. Phase 1 acceptance "rejected onchain" can only be shown as the relay's simulation of the account's onchain check unless we submit directly.
+- **Disallowed contract — REJECTED at relay** (`call_not_permitted`), no tx hash.
+- **V6 recipients — natively NOT restrictable (PASS as answer):** 0.01 USDT to an unlisted address went through: `0xafd092d925698ca76488756be1372b8d565c33aa59e8dfe72a9e5cb706cbb0b3`. → C1 required (G1 fallback).
+- **Revoke — PASS:** one tx `0xaeaba741927bceab51454568a6260ad16f33ba02372906875650c40d1d08bcb8`; next payment refused ("Key hash … is unknown").
+- USDT cap relay issue: not seen; USDT cap enforced correctly.
+- **V7 tag through Altana — PASS:** verifyTx on both executed txs = `{"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74…ef9a"}`. Credit goes to the Altana wallet (sender), not the relay. (G4 PASS)

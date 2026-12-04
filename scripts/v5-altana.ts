@@ -57,7 +57,7 @@ if (step === "grant" || step === "all") {
 async function exec(label: string, calls: { to: `0x${string}`; data: Hex }[]) {
   const { deserializeSession } = await import("@altananetwork/sdk");
   const lines = readFileSync(".altana-session.json", "utf8").trim().split("\n");
-  const session = deserializeSession(JSON.parse(lines[lines.length - 1]));
+  const session = deserializeSession(JSON.parse(lines[lines.length - 1]), signerFromPrivateKey(sessKey));
   try {
     const r = await client.execute({ session, calls, feeToken: NATIVE_TOKEN });
     log(`${label}: status=${r.status} code=${r.statusCode} tx=${r.transactionHash}`);
@@ -75,7 +75,7 @@ if (step === "spend" || step === "all") {
 if (step === "revoke") {
   const { deserializeSession } = await import("@altananetwork/sdk");
   const lines = readFileSync(".altana-session.json", "utf8").trim().split("\n");
-  const session = deserializeSession(JSON.parse(lines[lines.length - 1]));
+  const session = deserializeSession(JSON.parse(lines[lines.length - 1]), signerFromPrivateKey(sessKey));
   const wallet = await client.createWallet({ signer: admin });
   const r = await client.revokeSession({ wallet, signer: admin, session, feeToken: NATIVE_TOKEN });
   log(`revoke=${JSON.stringify(r, (_, v) => typeof v === "bigint" ? v.toString() : v)}`);

@@ -1,0 +1,8 @@
+owner=0xeE74ba886b522bC62415476B9A9B3363C925ef9A sessionKeyAddr=0x856441d8ce486512A8078C1d9ad449e337240791
+inside-cap 0.05 to build: status=CONFIRMED code=200 tx=0x4f4cf5831ad4ea34c11e08f3a9717793d7a316ccfdb4e403a964d255b5716828
+inside-cap 0.05 to build: verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+over-cap 0.30 to build: THREW code=spend_limit_exceeded msg=This session key's spending limit does not cover this in USD₮. Grant a new session key with a higher limit, as limits cannot be raised.
+unlisted-recipient 0.01 to sessionAddr: status=CONFIRMED code=200 tx=0xafd092d925698ca76488756be1372b8d565c33aa59e8dfe72a9e5cb706cbb0b3
+unlisted-recipient 0.01 to sessionAddr: verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+disallowed-contract cNGN.transfer 0: THREW code=call_not_permitted msg=This session key is not allowed to make this call. Grant a new session key that allows it, as permissions cannot be widened.
+owner CELO=1.4496788651714425 USDT=0.34
