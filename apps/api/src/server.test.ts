@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
+import { buildServer, tick } from "./server";
+import { openDb } from "./db";
+import { authMessage } from "./auth";
+
+const C1 = "0x103fe41ce2f630dccd1703a2e8b9d0878db9bf78" as const;
+const owner = privateKeyToAccount(generatePrivateKey());
+const operator = privateKeyToAccount(generatePrivateKey());
+const garage = "0x207E55dD33425f49EDcF15BF39f9336dc59dD446";
+
+function setup(payOk = true) {
+  const db = openDb(":memory:");
+  const calls: string[] = [];
+  const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001",
+    pay: async () => { calls.push("pay"); return payOk ? { ok: true, txHash: `0x${"ab".repeat(32)}` } : { ok: false, code: "unknown", message: "0xa0a30653. Try again" }; },
+    release: async () => ({ ok: true, txHash: `0x${"cd".repeat(32)}` }) };
+  const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "mandates"
+    ? [owner.address, "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f", 150_000_000n, 250_000_000n, 604800n, 9_999_999_999n, 0n, 0n, false, false] : true };
+  const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent });
+  db.prepare("INSERT INTO sessions (wallet, key_address, serialized, expiry) VALUES (?,?,?,?)").run(owner.address.toLowerCase(), "0x01", "{}", 9_999_999_999);
+  return { ...s, calls };
+}
+async function signed(acct: typeof owner, action: string, body: unknown, ts = Math.floor(Date.now() / 1000)) {
+  return { signer: acct.address, ts, body, signature: await acct.signMessage({ message: authMessage(action, body, ts) }) };
+}
+
+describe("api", () => {
+  it("rejects an unsigned or wrongly signed write", async () => {
+    const { app } = setup();
+    const bad = { ...(await signed(owner, "create-paylink", { label: "x" })), signer: operator.address };
+    expect((await app.inject({ method: "POST", url: "/api/paylinks", payload: bad })).statusCode).toBe(401);
+  });
+  it("rejects a replayed signature", async () => {
+    const { app } = setup();
+    const p = await signed(owner, "create-paylink", { label: "Daily" });
+    expect((await app.inject({ method: "POST", url: "/api/paylinks", payload: p })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: "/api/paylinks", payload: p })).statusCode).toBe(409);
+  });
+  it("registers a mandate from onchain config, pays an approved garage, blocks an unknown one", async () => {
+    const { app, calls, db } = setup();
+    const reg = await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { c1Id: "1", operator: operator.address, mode: "vehicle", label: "Toyota repairs", approvalThreshold: "120000000", payees: [{ address: garage, label: "Mama Bisi Garage" }] }) });
+    expect(reg.json()).toEqual({ id: "m_1" });
+    const ok = await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "100000000", nonce: "a" }) });
+    expect(ok.json().state).toBe("Paid");
+    const bad = await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: "0x49D9F8925Fd486DD020E22dd7EeEb955EFf06B51", amount: "1000000", nonce: "b" }) });
+    expect(bad.json()).toMatchObject({ state: "Blocked", reason: "payee not on the approved list" });
+    expect(calls).toEqual(["pay"]);
+    const kinds = (db.prepare("SELECT kind FROM events").all() as any[]).map((e) => e.kind);
+    expect(kinds).toEqual(["Paid", "Blocked"]);
+  });
+  it("refuses a mandate owned by another wallet", async () => {
+    const { app } = setup();
+    const r = await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(operator, "register-mandate", { c1Id: "1", operator: operator.address, mode: "vehicle", payees: [] }) });
+    expect(r.statusCode).toBe(403);
+  });
+  it("above threshold waits for the owner, then pays on approval", async () => {
+    const { app } = setup();
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { c1Id: "1", operator: operator.address, mode: "shop", approvalThreshold: "80000000", payees: [{ address: garage, label: "Supplier" }] }) });
+    const r = await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "90000000", nonce: "c" }) });
+    expect(r.json().state).toBe("PendingApproval");
+    const no = await app.inject({ method: "POST", url: `/api/requests/${r.json().requestId.slice(0, 10)}/approve`, payload: await signed(operator, "approve", {}) });
+    expect(no.statusCode).toBe(403);
+    const yes = await app.inject({ method: "POST", url: `/api/requests/${r.json().requestId.slice(0, 10)}/approve`, payload: await signed(owner, "approve", {}) });
+    expect(yes.json().state).toBe("Paid");
+  });
+  it("missed expected payment raises one alert per due date", async () => {
+    const { app, db } = setup();
+    await app.inject({ method: "POST", url: "/api/paylinks", payload: await signed(owner, "create-paylink", { label: "Keke daily", expectedAmount: "5000000", every: "day" }) });
+    const later = Math.floor(Date.now() / 1000) + 2 * 86400;
+    await tick(db, later); await tick(db, later);
+    expect((db.prepare("SELECT COUNT(*) n FROM events WHERE kind = 'MissedPayment'").get() as any).n).toBe(1);
+  });
+});

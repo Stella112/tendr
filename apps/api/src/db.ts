@@ -1,0 +1,32 @@
+// C8 data model on node:sqlite (D23). Only a Telegram chat id and wallet addresses are personal data.
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+export function openDb(path: string) {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS users (wallet TEXT PRIMARY KEY, telegram_chat_id TEXT, link_code TEXT, link_code_expires INTEGER);
+    CREATE TABLE IF NOT EXISTS mandates (id TEXT PRIMARY KEY, owner TEXT NOT NULL, wallet TEXT NOT NULL, operator TEXT NOT NULL, mode TEXT NOT NULL,
+      token TEXT NOT NULL, c1_id TEXT NOT NULL, per_payment_cap TEXT NOT NULL, period_cap TEXT NOT NULL, period TEXT NOT NULL,
+      approval_threshold TEXT NOT NULL, expiry INTEGER NOT NULL, label TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS payees (mandate_id TEXT NOT NULL, address TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY (mandate_id, address));
+    CREATE TABLE IF NOT EXISTS requests (request_id TEXT PRIMARY KEY, mandate_id TEXT NOT NULL, payee TEXT NOT NULL, amount TEXT NOT NULL,
+      requested_by TEXT NOT NULL, state TEXT NOT NULL, reason TEXT, tx_hash TEXT, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, owner TEXT NOT NULL, wallet TEXT NOT NULL, c1_id TEXT NOT NULL, name TEXT NOT NULL,
+      contractor TEXT NOT NULL, verifier TEXT NOT NULL, token TEXT NOT NULL, expiry INTEGER NOT NULL, held INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS stages (project_id TEXT NOT NULL, idx INTEGER NOT NULL, amount TEXT NOT NULL, state TEXT NOT NULL, signature TEXT, tx_hash TEXT,
+      PRIMARY KEY (project_id, idx));
+    CREATE TABLE IF NOT EXISTS paylinks (id TEXT PRIMARY KEY, owner TEXT NOT NULL, label TEXT NOT NULL, token TEXT NOT NULL, expected_amount TEXT,
+      every TEXT, next_due INTEGER, created_at INTEGER NOT NULL, missed_alerted_for INTEGER);
+    CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, paylink_id TEXT NOT NULL, tx_hash TEXT NOT NULL UNIQUE, payer TEXT NOT NULL, amount TEXT NOT NULL,
+      token TEXT NOT NULL, block_time INTEGER NOT NULL, tag TEXT);
+    CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, owner TEXT, kind TEXT NOT NULL, ref TEXT NOT NULL, detail TEXT NOT NULL, tx_hash TEXT);
+    CREATE TABLE IF NOT EXISTS sessions (wallet TEXT PRIMARY KEY, key_address TEXT NOT NULL, serialized TEXT NOT NULL, expiry INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, warned INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
+  `);
+  return db;
+}
+export type Db = ReturnType<typeof openDb>;
