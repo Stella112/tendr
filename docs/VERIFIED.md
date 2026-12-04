@@ -100,3 +100,19 @@ Source: https://fx-docs.textilecredit.com (api/v2, rfq, aggregators, authenticat
 
 ## x402 (Phase 5 only) — DOCS
 Source: https://docs.celo.org/build-on-celo/build-with-ai/x402. Facilitator `https://api.x402.celo.org` (`/settle` needs `X-API-Key`). cNGN settles via Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`); first payer sends `approve(Permit2, amount)`. x402 settlements are **not** tagged by the facilitator yet (attribution-tags README).
+
+## Spike results 2026-12-04 (afternoon Lagos)
+
+### V3 ERC-8004 — PASS (8004scan display not yet checked)
+Tagged `register(string)` from build wallet: tx `0xc236471937b1dd3de3f65e5c402e9be9e20ee92b53e4a5a8f9981b58a85672a2`, agentId **10243**, owner `0xDeB7C9F7DBa79274872CDc4b0F878E9618fd598f`, verifyTx `celo_a31db52de193` (docs/evidence-v3.log). Agent URI is a data: URI with the registration-v1 JSON.
+
+### V8 Textile — PASS
+Keyless RFQ with EIP-712 TakerControl proof (fx-docs .../api/v2/authentication.html): rfq `rfq_PlEtgRibZSMokLTU`, takerPays 1000000, buyAmount 1447767893, fee 199, reactor = address book. Approve `0xb0ac11549d845f02d29ce13f22be468a4de0dd3b9260d77cc3fac4c8f0a9190b`; swap `0xd1823f1a91897a231bcdfc62074c7857df95dfbf70761951163bfb8a53badf8e` success; Transfer logs: 999801 USDT to maker 0xa601…BA40, 199 USDT fee to 0x5172…cbA4, **1447.767893 cNGN** to build wallet. verifyTx on swap: `celo_a31db52de193`. Submit HTTP 200. Minimum 1.00 USDT; quote expiresAt is an ISO string (~60 s). Script bug found and fixed: expiry check parsed ISO with Number() (NaN); now Date.parse.
+
+### V5 Altana — FAIL x2 (stopped per rule)
+Test owner `0xeE74ba886b522bC62415476B9A9B3363C925ef9A` (generated, key in .env) funded 0.3 CELO + 0.4 USDT: `0x0284499130f628c8a6e844cb7b7721f16f83f12db506a704ff924928313c9a52`, `0xf079bd1be2da0dd2d77f03e4e3c61c44f83bd81b7292e5b6a70e96e469d95154`. Session key addr `0x856441d8ce486512A8078C1d9ad449e337240791`.
+- Attempt 1 grantSession (register default): `insufficient_funds` "needs about 20.146944 CELO": two calls to KeyStoreController 0x47bA…D1D6 each sending 10.073 CELO.
+- Attempt 2 with `register: false`: still `insufficient_funds` "needs about 10.073472 CELO": one call (selector 0xcedf4d38, first-time root/admin KeyStore registration) sending 10.073 CELO.
+- So on Celo a new Altana wallet's first action needs ~10.07 CELO KeyStore fee (SDK `registrationValueFor`, "registration fees are always paid in the chain's native token"). Unknown whether refundable.
+- The relay request showed the session permission encoding: call `{selector 0xa9059cbb, to USDT}`, spend `{USDT 0x30d40/day}`, plus an auto CELO fee cap 1 CELO/day and a call to Orchestrator `0xaf14…9751` — confirms Altana txs go through the Orchestrator that verifyTx decodes (G4 likely OK, unproven).
+- Permissions are selector+contract only: recipient restriction not possible natively (V6 answer from SDK types `CallPermission = {signature,to}`). C1 needed.

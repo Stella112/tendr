@@ -7,3 +7,4 @@ dist/
 *.db
 contracts/out/
 contracts/cache/
+.altana-session.json

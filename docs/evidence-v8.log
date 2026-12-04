@@ -1,0 +1,6 @@
+rfq HTTP 200 status=quoted rfqId=rfq_PlEtgRibZSMokLTU takerPays=1000000 buyAmount=1447767893 fee=199 expiresAt=2026-12-04T14:06:54.000Z reactor=0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3
+approve tx=0xb0ac11549d845f02d29ce13f22be468a4de0dd3b9260d77cc3fac4c8f0a9190b
+swap tx=0xd1823f1a91897a231bcdfc62074c7857df95dfbf70761951163bfb8a53badf8e
+swap status=success cNGN received=0
+submit HTTP 200
+verifyTx={"codes":["celo_a31db52de193"],"schemaId":0}

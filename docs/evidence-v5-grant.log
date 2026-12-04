@@ -1,0 +1,30 @@
+owner=0xeE74ba886b522bC62415476B9A9B3363C925ef9A sessionKeyAddr=0x856441d8ce486512A8078C1d9ad449e337240791
+altanaWallet=0xeE74ba886b522bC62415476B9A9B3363C925ef9A
+file:///C:/celo%20tendr/node_modules/.pnpm/@altananetwork+sdk@1.2.0_@w_79b778d52123acfde315108e3a43297b/node_modules/@altananetwork/sdk/dist/errors.js:310
+    return new AltanaError({
+           ^
+
+AltanaError: Not enough CELO for the registration: needs about 10.073472 CELO, you have 0.3 CELO. Add CELO on Celo.
+  code: 'insufficient_funds',
+  action: 'Add CELO on Celo.',
+  statement: 'Not enough CELO for the registration: needs about 10.073472 CELO, you have 0.3 CELO.',
+  detail: 'The relay rejected the request to prepare the call: its simulation reverted with no reason on Celo (chainId 42220), simulating 1 call to 0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6, sending 10.07347224346300334 CELO; the wallet cannot pay for it: it holds 0.3 CELO on Celo and needs 10.07347224346300334 CELO the calls send plus the relay fee (relay: 0x)',
+  relayMessage: '0x',
+  [cause]: ExecutionError [Rpc.ExecutionError]: An error occurred while executing calls.
+  
+  Reason: 0x
+  
+  Details: 0x
+    cause: RpcRequestError: RPC Request failed.
+    
+    URL: https://relay.altana.network
+    Request body: {"method":"wallet_prepareCalls","params":[{"calls":[{"data":"0xcedf4d38f653339002eb4dc23fe290f6cf961397d66e2202c7c748e87b8e8fd4f7a5752a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000041043408fdc7aef09e00e0307534e6eb2d0a86f3b1c453712403391311d495b0a3a681c189ae754258b3ebf5b932e7fb72060f4e047439386e315f7ea674712bf02300000000000000000000000000000000000000000000000000000000000000","to":"0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6","value":"0x8bcc29a2465e9ccc"}],"capabilities":{"authorizeKeys":[{"expiry":"0x6b1419ae","prehash":false,"publicKey":"0x000000000000000000000000856441d8ce486512a8078c1d9ad449e337240791","role":"normal","type":"secp256k1","permissions":[{"selector":"0xa9059cbb","to":"0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e","type":"call"},{"limit":"0x30d40","period":"day","token":"0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e","type":"spend"},{"limit":"0xde0b6b3a7640000","period":"day","type":"spend"},{"selector":"0x32323232","to":"0xaf140d0416a994aebb3fa6212b16ce6700f09751","type":"call"}]}],"meta":{"feeToken":"0x0000000000000000000000000000000000000000"},"preCall":false},"chainId":"0xa4ec","from":"0xeE74ba886b522bC62415476B9A9B3363C925ef9A"}]}
+    
+    Details: 0x
+    Version: viem@2.58.8
+      details: '0x',
+      docsPath: undefined,
+      metaMessages: [
+        'URL: https://relay.altana.network',
+        'Request body: {"method":"wallet_prepareCalls","params":[{"calls":[{"data":"0xcedf4d38f653339002eb4dc23fe290f6cf961397d66e2202c7c748e87b8e8fd4f7a5752a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000041043408fdc7aef09e00e0307534e6eb2d0a86f3b1c453712403391311d495b0a3a681c189ae754258b3ebf5b932e7fb72060f4e047439386e315f7ea674712bf02300000000000000000000000000000000000000000000000000000000000000","to":"0x47bA5fc2A5b0CcB24BA3fAC9D4B59400eE9fd1D6","value":"0x8bcc29a2465e9ccc"}],"capabilities":{"authorizeKeys":[{"expiry":"0x6b1419ae","prehash":false,"publicKey":"0x000000000000000000000000856441d8ce486512a8078c1d9ad449e337240791","role":"normal","type":"secp256k1","permissions":[{"selector":"0xa9059cbb","to":"0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e","type":"call"},{"limit":"0x30d40","period":"day","token":"0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e","type":"spend"},{"limit":"0xde0b6b3a7640000","period":"day","type":"spend"},{"selector":"0x32323232","to":"0xaf140d0416a994aebb3fa6212b16ce6700f09751","type":"call"}]}],"meta":{"feeToken":"0x0000000000000000000000000000000000000000"},"preCall":false},"chainId":"0xa4ec","from":"0xeE74ba886b522bC62415476B9A9B3363C925ef9A"}]}'
+      ],
