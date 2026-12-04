@@ -129,7 +129,7 @@ function NewProject() {
 
 function NewMandate({ mode }: { mode: "vehicle" | "shop" }) {
   const v = mode === "vehicle";
-  const [f, setF] = useState({ label: v ? "Vehicle repairs" : "Shop suppliers", operator: "", payee: "", payeeLabel: v ? "Garage" : "Supplier", per: "", cap: "", period: v ? "week" : "day", threshold: "", days: "30" });
+  const [f, setF] = useState({ label: v ? "Vehicle repairs" : "Shop suppliers", operator: "", payee: "", payeeLabel: v ? "Garage" : "Supplier", per: "", cap: "", period: v ? "week" : "day", threshold: "", days: "30", invoice: "yes" });
   const set = (k: keyof typeof f) => (x: string) => setF({ ...f, [k]: x });
   const a = useAction<any>();
   return <div className="card"><h1>{v ? "Vehicle repair wallet" : "Shop supplier wallet"}</h1>
@@ -142,9 +142,10 @@ function NewMandate({ mode }: { mode: "vehicle" | "shop" }) {
     <Field label="Most per period (cNGN)" value={f.cap} set={set("cap")} type="number" />
     <label>Period</label><select value={f.period} onChange={(e) => set("period")(e.target.value)}><option value="day">Day</option><option value="week">Week</option></select>
     <Field label="Ask me first above (cNGN)" value={f.threshold} set={set("threshold")} type="number" />
+    <label>Require an invoice number with every payment</label><select value={f.invoice} onChange={(e) => set("invoice")(e.target.value)}><option value="yes">Yes (duplicates blocked)</option><option value="no">No</option></select>
     <Field label="Days it stays open" value={f.days} set={set("days")} type="number" />
     <button disabled={a.busy} onClick={() => a.run(() => createMandate({ mode, label: f.label, operator: asAddr(f.operator, "Operator"), payees: [{ address: asAddr(f.payee, "Payee"), label: f.payeeLabel }],
-      perPayment: parse6(f.per), periodCap: parse6(f.cap), period: f.period as "day" | "week", threshold: parse6(f.threshold || f.per), days: Number(f.days) || 30, budget: parse6(f.cap) * 4n }))}>{a.busy ? "Creating…" : "Create"}</button>
+      perPayment: parse6(f.per), periodCap: parse6(f.cap), period: f.period as "day" | "week", threshold: parse6(f.threshold || f.per), days: Number(f.days) || 30, budget: parse6(f.cap) * 4n, requireInvoice: f.invoice === "yes" }))}>{a.busy ? "Creating…" : "Create"}</button>
     {a.res && <Ok>Created. <Tx h={a.res.tx} /> Share the operator link: <code>{location.origin}/#/op/{a.res.id}</code></Ok>}<Err m={a.err} /></div>;
 }
 
@@ -181,6 +182,7 @@ function MandateView({ id }: { id: string }) {
     <div className="row"><span>Per {d.period}</span><b>{fmt(d.period_cap)} cNGN</b></div>
     <div className="row"><span>Ask owner above</span><b>{fmt(d.approval_threshold)} cNGN</b></div>
     <div className="row"><span>Operator</span><code>{short(d.operator)}</code></div>
+    <div className="row"><span>Invoice required</span><span>{d.require_invoice ? "Yes" : "No"}</span></div>
     <div className="row"><span>Open until</span><span>{new Date(d.expiry * 1000).toLocaleDateString()}</span></div>
     <h2>Approved payees</h2>{d.payees.map((p: any) => <div className="row" key={p.address}><span>{p.label}</span><code>{short(p.address)}</code></div>)}
     <p className="mut">Operator link: <code>{location.origin}/#/op/{d.id}</code></p></>}<Err m={err} /></div>;
@@ -263,11 +265,13 @@ function ReportPage() {
 // ---------------- Phone wallet pages ----------------
 function Operator({ id }: { id: string }) {
   const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
-  const [payee, setPayee] = useState(""); const [amt, setAmt] = useState(""); const a = useAction<any>();
+  const [payee, setPayee] = useState(""); const [amt, setAmt] = useState(""); const [inv, setInv] = useState(""); const a = useAction<any>();
   return <div className="card">{d && <><h1>Request a payment</h1><p className="mut">{d.label}. Up to {fmt(d.per_payment_cap)} cNGN per payment.</p>
     <label>Pay to</label><select value={payee} onChange={(e) => setPayee(e.target.value)}><option value="">Choose…</option>{d.payees.map((p: any) => <option key={p.address} value={p.address}>{p.label}</option>)}</select>
-    <Field label="Amount (cNGN)" value={amt} set={setAmt} type="number" />
-    <button disabled={a.busy || !payee || !amt} onClick={() => a.run(async () => api("/api/requests", await phoneSigned("request-payment", { mandateId: id, payee, amount: parse6(amt).toString(), nonce: crypto.randomUUID() })))}>{a.busy ? "Sending…" : "Request payment"}</button>
+    <Field label="Amount on the invoice (cNGN)" value={amt} set={setAmt} type="number" />
+    <Field label={`Invoice or receipt number${d.require_invoice ? "" : " (optional)"}`} value={inv} set={setInv} ph="INV-0042" />
+    {!!d.require_invoice && <p className="mut">The owner requires an invoice number. The same invoice can't be paid twice.</p>}
+    <button disabled={a.busy || !payee || !amt || (!!d.require_invoice && !inv.trim())} onClick={() => a.run(async () => api("/api/requests", await phoneSigned("request-payment", { mandateId: id, payee, amount: parse6(amt).toString(), nonce: crypto.randomUUID(), ...(inv.trim() ? { invoiceNumber: inv.trim(), invoiceAmount: parse6(amt).toString() } : {}) })))}>{a.busy ? "Sending…" : "Request payment"}</button>
     {a.res && (a.res.state === "Paid" ? <Ok>Paid. <Tx h={a.res.txHash} /></Ok> : a.res.state === "PendingApproval" ? <Ok>Sent to the owner for approval.</Ok> : <div className="err">{a.res.state}: {a.res.reason}</div>)}</>}<Err m={err || a.err} /></div>;
 }
 

@@ -31,6 +31,9 @@ export function openDb(path: string) {
     CREATE TABLE IF NOT EXISTS reports_sent (wallet TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (wallet, day));
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `);
+  // Columns added after launch: add them to an existing database, ignore if already there.
+  for (const sql of ["ALTER TABLE requests ADD COLUMN invoice_number TEXT", "ALTER TABLE requests ADD COLUMN invoice_amount TEXT", "ALTER TABLE mandates ADD COLUMN require_invoice INTEGER NOT NULL DEFAULT 0"])
+    try { db.exec(sql); } catch { /* already added */ }
   return db;
 }
 export type Db = ReturnType<typeof openDb>;

@@ -101,3 +101,17 @@ describe("M1 stages", () => {
     p.revoked = true; expect(() => e.releasable("p1", 0)).toThrow(/revoked/);
   });
 });
+
+describe("unusual amounts", () => {
+  it("more than twice the usual paid amount to a payee waits for the owner", async () => {
+    const { Engine } = await import("./engine");
+    const e = new Engine("0x0000000000000000000000000000000000000c01", 42220, () => 1000);
+    const P = "0x00000000000000000000000000000000000000aa" as const; const O = "0x00000000000000000000000000000000000000bb" as const;
+    e.mandates.set("m", { id: "m", mode: "shop", owner: O, wallet: O, operator: O, token: O, c1MandateId: 1n, payees: new Map([[P, "Supplier"]]),
+      perPaymentCap: 1000n, periodCap: 100000n, period: "week", approvalThreshold: 1000n, expiry: 9e9, sessionExpiry: 9e9, sessionRevoked: false });
+    for (const [i, a] of [100n, 110n, 90n].entries()) { const r = e.request({ requestId: `0x${i}` as any, mandateId: "m", payee: P, amount: a, requestedBy: O }); r.state = "Paid"; }
+    expect(e.usualAmount(P)).toBe(100n);
+    expect(e.request({ requestId: "0x10", mandateId: "m", payee: P, amount: 200n, requestedBy: O }).state).toBe("Approved");
+    expect(e.request({ requestId: "0x11", mandateId: "m", payee: P, amount: 201n, requestedBy: O })).toMatchObject({ state: "PendingApproval", reason: "unusual amount: more than twice what this payee is usually paid" });
+  });
+});

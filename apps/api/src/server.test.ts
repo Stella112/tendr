@@ -39,7 +39,7 @@ describe("api", () => {
   });
   it("registers a mandate from onchain config, pays an approved garage, blocks an unknown one", async () => {
     const { app, calls, db } = setup();
-    const reg = await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { c1Id: "1", operator: operator.address, mode: "vehicle", label: "Toyota repairs", approvalThreshold: "120000000", payees: [{ address: garage, label: "Mama Bisi Garage" }] }) });
+    const reg = await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "vehicle", label: "Toyota repairs", approvalThreshold: "120000000", payees: [{ address: garage, label: "Mama Bisi Garage" }] }) });
     expect(reg.json()).toEqual({ id: "m_1" });
     const ok = await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "100000000", nonce: "a" }) });
     expect(ok.json().state).toBe("Paid");
@@ -51,12 +51,12 @@ describe("api", () => {
   });
   it("refuses a mandate owned by another wallet", async () => {
     const { app } = setup();
-    const r = await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(operator, "register-mandate", { c1Id: "1", operator: operator.address, mode: "vehicle", payees: [] }) });
+    const r = await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(operator, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "vehicle", payees: [] }) });
     expect(r.statusCode).toBe(403);
   });
   it("above threshold waits for the owner, then pays on approval", async () => {
     const { app } = setup();
-    await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { c1Id: "1", operator: operator.address, mode: "shop", approvalThreshold: "80000000", payees: [{ address: garage, label: "Supplier" }] }) });
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "shop", approvalThreshold: "80000000", payees: [{ address: garage, label: "Supplier" }] }) });
     const r = await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "90000000", nonce: "c" }) });
     expect(r.json().state).toBe("PendingApproval");
     const no = await app.inject({ method: "POST", url: `/api/requests/${r.json().requestId.slice(0, 10)}/approve`, payload: await signed(operator, "approve", {}) });
@@ -113,5 +113,15 @@ describe("api", () => {
     setSender(null);
     expect(sent.filter((x) => x.startsWith("Yesterday"))).toHaveLength(1);
     expect(sent[0]).toContain("cNGN: in 2.5, out 0, net 2.5");
+  });
+  it("invoices: required by default, must match the amount, duplicates blocked", async () => {
+    const { app, calls } = setup();
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { c1Id: "1", operator: operator.address, mode: "vehicle", label: "Keke repairs", approvalThreshold: "150000000", payees: [{ address: garage, label: "Mama Bisi Garage" }] }) });
+    const req = async (body: any, nonce: string) => (await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: garage, nonce, ...body }) })).json();
+    expect(await req({ amount: "18000000" }, "1")).toMatchObject({ state: "Blocked", reason: "invoice required: add the invoice number and amount" });
+    expect(await req({ amount: "18000000", invoiceNumber: "INV-42", invoiceAmount: "17000000" }, "2")).toMatchObject({ state: "Blocked", reason: "amount does not match the invoice" });
+    expect(await req({ amount: "18000000", invoiceNumber: "INV-42", invoiceAmount: "18000000" }, "3")).toMatchObject({ state: "Paid" });
+    expect(await req({ amount: "18000000", invoiceNumber: "inv 42", invoiceAmount: "18000000" }, "4")).toMatchObject({ state: "Blocked", reason: "duplicate invoice: INV42 from this payee was already paid" });
+    expect(calls).toEqual(["pay"]);
   });
 });

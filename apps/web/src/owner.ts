@@ -46,7 +46,7 @@ export async function createProject(p: { name: string; contractor: Address; veri
   return { ...r, tx };
 }
 
-export async function createMandate(p: { mode: "vehicle" | "shop"; label: string; operator: Address; payees: { address: Address; label: string }[]; perPayment: bigint; periodCap: bigint; period: "day" | "week"; threshold: bigint; days: number; budget: bigint }) {
+export async function createMandate(p: { mode: "vehicle" | "shop"; label: string; operator: Address; payees: { address: Address; label: string }[]; perPayment: bigint; periodCap: bigint; period: "day" | "week"; threshold: bigint; days: number; budget: bigint; requireInvoice?: boolean }) {
   const c = await config();
   const expiry = BigInt(Math.floor(Date.now() / 1000) + p.days * 86400);
   const tx = await exec([
@@ -54,7 +54,7 @@ export async function createMandate(p: { mode: "vehicle" | "shop"; label: string
     { to: c.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "createMandate", args: [c.tokens.cNGN, p.perPayment, p.periodCap, p.period === "day" ? 86400n : 604800n, expiry, p.payees.map((x) => x.address)] }) },
   ]);
   const id = await createdId(tx, "MandateCreated");
-  const r = await api("/api/mandates", await ownerSigned("register-mandate", { c1Id: id.toString(), operator: p.operator, mode: p.mode, label: p.label, approvalThreshold: p.threshold.toString(), payees: p.payees }));
+  const r = await api("/api/mandates", await ownerSigned("register-mandate", { c1Id: id.toString(), operator: p.operator, mode: p.mode, label: p.label, approvalThreshold: p.threshold.toString(), payees: p.payees, requireInvoice: p.requireInvoice !== false }));
   return { ...r, tx };
 }
 

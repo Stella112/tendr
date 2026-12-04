@@ -34,6 +34,7 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
 
   app.setErrorHandler((err: any, _req, reply) => {
     const status = err instanceof HttpError ? err.status : err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
+    if (status === 500) console.error("500:", err?.stack ?? err);
     reply.status(status).send({ error: status === 500 ? "something went wrong on our side; try again" : err.message });
   });
 
@@ -81,8 +82,8 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     for (const p of payees) if (!(await pc.readContract({ address: opts.c1, abi: C1_ABI, functionName: "isPayee", args: [c1Id, addr(p.address, "payee")] }))) throw new HttpError(400, `${p.address} is not approved in C1`);
     const id = `m_${c1Id}`;
     const period = Number(m[4]) >= 7 * 86400 ? "week" : "day";
-    db.prepare("INSERT OR REPLACE INTO mandates (id, owner, wallet, operator, mode, token, c1_id, per_payment_cap, period_cap, period, approval_threshold, expiry, label) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .run(id, signer, signer, lc(operator), body.mode, lc(m[1]), c1Id.toString(), m[2].toString(), m[3].toString(), period, BigInt(body.approvalThreshold ?? m[2]).toString(), Number(m[5]), String(body.label ?? "Mandate").slice(0, 60));
+    db.prepare("INSERT OR REPLACE INTO mandates (id, owner, wallet, operator, mode, token, c1_id, per_payment_cap, period_cap, period, approval_threshold, expiry, label, require_invoice) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(id, signer, signer, lc(operator), body.mode, lc(m[1]), c1Id.toString(), m[2].toString(), m[3].toString(), period, BigInt(body.approvalThreshold ?? m[2]).toString(), Number(m[5]), String(body.label ?? "Mandate").slice(0, 60), body.requireInvoice === false ? 0 : 1);
     for (const p of payees) db.prepare("INSERT OR REPLACE INTO payees (mandate_id, address, label) VALUES (?,?,?)").run(id, lc(p.address), String(p.label).slice(0, 40));
     return { id };
   });
@@ -137,12 +138,13 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const { signer, body } = await auth("request-payment", req);
     const e = engine();
     const requestId = keccak256(toHex(`${body.mandateId}:${signer}:${body.nonce}`));
-    const r = e.request({ requestId, mandateId: String(body.mandateId), payee: addr(body.payee, "payee"), amount: BigInt(body.amount), requestedBy: signer as Address });
+    const invoice = body.invoiceNumber ? { number: String(body.invoiceNumber), amount: BigInt(body.invoiceAmount ?? body.amount) } : undefined;
+    const r = e.request({ requestId, mandateId: String(body.mandateId), payee: addr(body.payee, "payee"), amount: BigInt(body.amount), requestedBy: signer as Address, invoice });
     saveRequest(db, r);
     const m = e.mandates.get(r.mandateId);
-    const label = m?.payees.get(lc(r.payee)) ?? r.payee;
+    const label = (m?.payees.get(lc(r.payee)) ?? r.payee) + (r.invoice ? ` (invoice ${r.invoice.number})` : "");
     if (r.state === "Blocked" && m) await alert(db, m.owner, "Blocked", requestId, `Blocked: ${fmt(r.amount)} ${sym(m.token)} to ${label}. Reason: ${r.reason}.`);
-    if (r.state === "PendingApproval" && m) await alert(db, m.owner, "PendingApproval", requestId, `Approval needed: ${fmt(r.amount)} ${sym(m.token)} to ${label}. Reply /approve ${requestId.slice(0, 10)} or open the dashboard.`);
+    if (r.state === "PendingApproval" && m) await alert(db, m.owner, "PendingApproval", requestId, `Approval needed: ${fmt(r.amount)} ${sym(m.token)} to ${label}.${r.reason ? ` ${r.reason[0].toUpperCase()}${r.reason.slice(1)}.` : ""} Reply /approve ${requestId.slice(0, 10)} or open the dashboard.`);
     if (r.state === "Approved" && m) return settle(requestId);
     return r2j(r);
   });
@@ -153,12 +155,12 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const out = await agent.pay(m.wallet, m.c1MandateId, r.payee, r.amount, requestId);
     e.settle(requestId, out.ok ? { ok: true, txHash: out.txHash } : { ok: false, message: out.message });
     const s = e.requests.get(requestId)!; saveRequest(db, s);
-    const label = m.payees.get(lc(r.payee)) ?? r.payee;
+    const label = (m.payees.get(lc(r.payee)) ?? r.payee) + (r.invoice ? ` (invoice ${r.invoice.number})` : "");
     if (s.state === "Paid") await alert(db, m.owner, "Paid", requestId, `Paid ${fmt(r.amount)} ${sym(m.token)} to ${label}.`, s.txHash);
     else await alert(db, m.owner, "Failed", requestId, `Payment of ${fmt(r.amount)} ${sym(m.token)} to ${label} did not go through: ${s.reason}.`);
     return r2j(s);
   }
-  const r2j = (r: any) => ({ ...r, amount: r.amount.toString() });
+  const r2j = (r: any) => ({ ...r, amount: r.amount.toString(), invoice: r.invoice ? { number: r.invoice.number, amount: r.invoice.amount.toString() } : undefined });
 
   async function approve(signer: string, prefix: string) {
     const id = findRequest(prefix);

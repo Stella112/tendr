@@ -13,10 +13,12 @@ export interface Mandate {
   perPaymentCap: bigint; periodCap: bigint; period: PeriodKind; approvalThreshold: bigint;
   expiry: number; // unix seconds
   sessionExpiry: number; sessionRevoked: boolean;
+  requireInvoice?: boolean; // vehicle repairs and supplier payments: an invoice number and amount must come with the request
 }
 export interface PaymentRequest {
   requestId: Hex; mandateId: string; payee: Address; amount: bigint; requestedBy: Address;
   state: RequestState; reason?: string; txHash?: Hex; at: number;
+  invoice?: { number: string; amount: bigint };
 }
 export interface Project {
   id: string; wallet: Address; c1ProjectId: bigint; contractor: Address; verifier: Address;
@@ -51,8 +53,14 @@ export class Engine {
     return s;
   }
 
+  /** Median of earlier paid amounts to this payee (needs at least 3), or null. */
+  usualAmount(payee: Address): bigint | null {
+    const xs = [...this.requests.values()].filter((o) => o.state === "Paid" && o.payee.toLowerCase() === payee.toLowerCase()).map((o) => o.amount).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    return xs.length >= 3 ? xs[Math.floor(xs.length / 2)] : null;
+  }
+
   /** Runs every rule. Returns the new request; never pays twice for one requestId. */
-  request(p: { requestId: Hex; mandateId: string; payee: Address; amount: bigint; requestedBy: Address }): PaymentRequest {
+  request(p: { requestId: Hex; mandateId: string; payee: Address; amount: bigint; requestedBy: Address; invoice?: { number: string; amount: bigint } }): PaymentRequest {
     const existing = this.requests.get(p.requestId);
     if (existing) return existing; // idempotent replay
     const m = this.mandates.get(p.mandateId);
@@ -67,9 +75,18 @@ export class Engine {
     if (this.now() >= m.sessionExpiry) return block("agent key expired");
     if (!m.payees.has(p.payee.toLowerCase())) return block("payee not on the approved list");
     if (p.amount <= 0n) return block("amount must be above zero");
+    const inv = p.invoice ? { number: normInvoice(p.invoice.number), amount: p.invoice.amount } : undefined;
+    if (inv) r.invoice = inv;
+    if (m.requireInvoice && !inv?.number) return block("invoice required: add the invoice number and amount");
+    if (inv && inv.amount !== p.amount) return block("amount does not match the invoice");
+    if (inv) for (const o of this.requests.values())
+      if (o !== r && o.invoice?.number === inv.number && o.payee.toLowerCase() === p.payee.toLowerCase() && ["Paid", "Approved", "PendingApproval"].includes(o.state))
+        return block(`duplicate invoice: ${inv.number} from this payee was already ${o.state === "Paid" ? "paid" : "submitted"}`);
     if (p.amount > m.perPaymentCap) return block("over the per-payment cap");
     if (this.spentInPeriod(m) + p.amount > m.periodCap) return block(`over the ${m.period}ly cap`);
     if (p.amount > m.approvalThreshold) { r.state = "PendingApproval"; this.log("PendingApproval", p.requestId, "above approval threshold"); return r; }
+    const usual = this.usualAmount(p.payee);
+    if (usual !== null && p.amount > usual * 2n) { r.state = "PendingApproval"; r.reason = "unusual amount: more than twice what this payee is usually paid"; this.log("PendingApproval", p.requestId, r.reason); return r; }
     r.state = "Approved"; this.log("Approved", p.requestId, "inside all limits");
     return r;
   }
@@ -156,3 +173,6 @@ export const STAGE_TYPES = {
     { name: "contractor", type: "address" }, { name: "amount", type: "uint256" },
   ],
 } as const;
+
+/** Invoice numbers compare without case, spaces or punctuation: "INV-0042" = "inv 0042". */
+export function normInvoice(s: string) { return String(s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 40); }
