@@ -76,7 +76,7 @@ function Dashboard() {
     </div>
     <nav><a className="btn" href="#/new/project">New project</a><a className="btn" href="#/new/vehicle">Vehicle</a><a className="btn" href="#/new/shop">Shop</a></nav>
     <nav><a className="btn secondary" href="#/fund">Fund: USDT → cNGN</a><a className="btn secondary" href="#/new/paylink">New pay link</a></nav>
-    <nav><a className="btn secondary" href="#/new/agreement">Hire-purchase / rental</a></nav>
+    <nav><a className="btn secondary" href="#/new/agreement">Hire-purchase / rental</a><a className="btn secondary" href="#/report">Money in and out</a></nav>
     <div className="card">
       <h2>Agent key</h2>
       {s && !s.revoked ? <p>Active until {new Date(s.expiry * 1000).toLocaleString()}</p> : <p className="mut">{s?.revoked ? "Revoked." : "Not granted yet."} The agent can only call tendr's payment contract, never move tokens directly.</p>}
@@ -241,6 +241,25 @@ function AgreementView({ id }: { id: string }) {
     <p className="mut">Share this page with the operator: <code>{location.origin}/#/a/{id}</code></p></>}<Err m={err || c.err || b.err} /></div>;
 }
 
+
+function ReportPage() {
+  const acct = ownerAccount(); const [period, setPeriod] = useState("week");
+  const { d, err } = useLoad(async () => acct ? api(`/api/owner/${acct.address}/report?period=${period}`) : null, [period]);
+  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/">Home</a></p></div>;
+  return <div className="card"><h1>Money in and out</h1>
+    <p className="mut">Only payments that went through tendr: pay-link payments to you, and payments and stage releases made by the agent. Not formal accounting.</p>
+    <select value={period} onChange={(e) => setPeriod(e.target.value)}><option value="day">Today</option><option value="week">This week</option><option value="month">This month</option></select>
+    {d && <>{Object.entries(d.byToken).map(([t, v]: any) => <div key={t} className="card"><b>{t}</b>
+      <div className="row"><span>In</span><b>{fmt(v.in)}</b></div><div className="row"><span>Out</span><b>{fmt(v.out)}</b></div>
+      <div className="row"><span>Net</span><b>{v.net.startsWith("-") ? `-${fmt(v.net.slice(1))}` : fmt(v.net)}</b></div></div>)}
+      {!Object.keys(d.byToken).length && <p className="mut">No payments in this period.</p>}
+      {!!d.byUnit.length && <h2>By asset, project or shop</h2>}
+      {d.byUnit.map((u: any) => <div key={u.unit + u.symbol} className="row"><span>{u.unit}</span><span>+{fmt(u.in)} / -{fmt(u.out)} {u.symbol}</span></div>)}
+      {!!d.entries.length && <h2>Payments</h2>}
+      {d.entries.map((e: any, i: number) => <div key={i} className="row"><span>{new Date(e.at * 1000).toLocaleDateString()} {e.unit}: {e.what}</span><span>{e.dir === "in" ? "+" : "-"}{fmt(e.amount)} {e.symbol} <Tx h={e.tx} /></span></div>)}</>}
+    <Err m={err} /></div>;
+}
+
 // ---------------- Phone wallet pages ----------------
 function Operator({ id }: { id: string }) {
   const { d, err } = useLoad(() => api(`/api/mandates/${id}`), [id]);
@@ -312,6 +331,7 @@ function App() {
   else if (p0 === "new" && p1 === "paylink") page = <NewPaylink />;
   else if (p0 === "new" && p1 === "agreement") page = <NewAgreement />;
   else if (p0 === "a") page = <AgreementView id={p1} />;
+  else if (p0 === "report") page = <ReportPage />;
   else if (p0 === "fund") page = <Fund />;
   else if (p0 === "mandate") page = <MandateView id={p1} />;
   else if (p0 === "project") page = <ProjectView id={p1} />;

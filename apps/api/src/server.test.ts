@@ -101,4 +101,17 @@ describe("api", () => {
     expect((await bad({ kind: "hire-purchase", operator: owner.address, instalment: "1", total: "2", every: "day" })).statusCode).toBe(400);
     expect((await bad({ kind: "rental", operator: operator.address, instalment: "1", every: "month" })).statusCode).toBe(400);
   });
+  it("daily report goes once per day to a linked owner, only with activity", async () => {
+    const { db } = setup();
+    const w = owner.address.toLowerCase(); const sent: string[] = [];
+    const { setSender } = await import("./notify"); setSender(async (_c, text) => { sent.push(text); });
+    db.prepare("INSERT INTO users (wallet, telegram_chat_id) VALUES (?, '42')").run(w);
+    const day = Date.UTC(2026, 11, 5) / 1000;
+    db.prepare("INSERT INTO paylinks (id, owner, label, token, created_at) VALUES ('pl', ?, 'Shop takings', '0xf6829d7393dae24509eb1e52ee8e572e2e271a4f', 0)").run(w);
+    db.prepare("INSERT INTO receipts (id, paylink_id, tx_hash, payer, amount, token, block_time) VALUES ('r', 'pl', '0x9', '0x1111111111111111111111111111111111111111', '2500000', '0xf6829d7393dae24509eb1e52ee8e572e2e271a4f', ?)").run(day - 3600);
+    await tick(db, day + 60); await tick(db, day + 120);
+    setSender(null);
+    expect(sent.filter((x) => x.startsWith("Yesterday"))).toHaveLength(1);
+    expect(sent[0]).toContain("cNGN: in 2.5, out 0, net 2.5");
+  });
 });

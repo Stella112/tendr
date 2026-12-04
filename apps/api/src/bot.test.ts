@@ -54,4 +54,14 @@ describe("telegram commands", () => {
     expect(s).toContain("stage 1 5 cNGN Released; stage 2 7.5 cNGN Open");
     expect(s).toContain("Agent key: not granted.");
   });
+  it("report lists money in and out for the linked owner", async () => {
+    const { db, act } = setup();
+    await handleCommand(db, act, "1", "/start abcd1234", 1000);
+    db.prepare("INSERT INTO paylinks (id, owner, label, token, created_at) VALUES ('pl', ?, 'Daily keke', '0xf6829d7393dae24509eb1e52ee8e572e2e271a4f', 0)").run(OWNER);
+    db.prepare("INSERT INTO receipts (id, paylink_id, tx_hash, payer, amount, token, block_time) VALUES ('r', 'pl', '0x9', '0x1111111111111111111111111111111111111111', '9500000000', '0xf6829d7393dae24509eb1e52ee8e572e2e271a4f', ?)").run(Math.floor(Date.now() / 1000) - 5);
+    const r = await handleCommand(db, act, "1", "/report day");
+    expect(r).toContain("Today: 1 payment(s)");
+    expect(r).toContain("cNGN: in 9500, out 0, net 9500");
+    expect(r).toContain("- Daily keke: in 9500, out 0 cNGN");
+  });
 });

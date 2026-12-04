@@ -28,6 +28,7 @@ export function openDb(path: string) {
     CREATE TABLE IF NOT EXISTS agreements (id TEXT PRIMARY KEY, owner TEXT NOT NULL, operator TEXT NOT NULL, paylink_id TEXT NOT NULL, kind TEXT NOT NULL, asset TEXT NOT NULL,
       token TEXT NOT NULL, total TEXT, instalment TEXT NOT NULL, every TEXT NOT NULL, start INTEGER NOT NULL, grace INTEGER NOT NULL, breaks INTEGER NOT NULL DEFAULT 0,
       maintenance TEXT NOT NULL, terms_hash TEXT NOT NULL, operator_sig TEXT, confirmed_at INTEGER, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS reports_sent (wallet TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY (wallet, day));
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `);
   return db;

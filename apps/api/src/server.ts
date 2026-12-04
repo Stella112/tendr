@@ -16,6 +16,7 @@ import { Agent, C1_ABI } from "./agent";
 import { confirmPayment, nextDue } from "./paylinks";
 import { STAGE_TYPES } from "./engine";
 import { progress, termsText, type Agreement } from "./agreements";
+import { ledgerEntries, periodStart, summarise, reportText } from "./ledger";
 
 const fmt = (v: bigint | string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") || "0"}`.replace(/\.0$/, ""); };
 const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN" : t.toLowerCase() === TOKENS.USDT.toLowerCase() ? "USDT" : "tokens";
@@ -263,6 +264,16 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   });
 
 
+  // ---- Ledger and reports (activity through tendr only) ----
+  app.get("/api/owner/:wallet/report", async (req: any) => {
+    const w = lc(addr(req.params.wallet, "wallet")); const period = ["day", "week", "month"].includes(req.query?.period) ? req.query.period : "week";
+    const now = Math.floor(Date.now() / 1000); const r = summarise(ledgerEntries(db, w), periodStart(period, now), now + 1);
+    const s = (v: bigint) => v.toString();
+    return { period, from: r.from, byToken: Object.fromEntries(Object.entries(r.byToken).map(([t, v]) => [sym(t), { in: s(v.in), out: s(v.out), net: s(v.net) }])),
+      byUnit: r.byUnit.map((u) => ({ unit: u.unit, symbol: sym(u.token), in: s(u.in), out: s(u.out), net: s(u.net) })),
+      entries: r.entries.slice(0, 200).map((e) => ({ ...e, amount: s(e.amount), symbol: sym(e.token) })) };
+  });
+
   // ---- Asset agreements: hire-purchase, rent-to-own, rental (paid through a pay link) ----
   const PERIOD: Record<string, number> = { day: 86400, week: 604800 };
   function agreementRow(id: string) { const a = db.prepare("SELECT * FROM agreements WHERE id = ?").get(id) as any; if (!a) throw new HttpError(404, "agreement not found"); return a; }
@@ -348,6 +359,14 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
 
 /** Periodic checks: missed expected payments, keys expiring within 48 h. */
 export async function tick(db: Db, now = Math.floor(Date.now() / 1000)) {
+  // Daily report to each Telegram-linked owner, once per UTC day, for the previous day, only if there was activity.
+  const today = periodStart("day", now);
+  for (const u of db.prepare("SELECT wallet FROM users WHERE telegram_chat_id IS NOT NULL").all() as any[]) {
+    if (db.prepare("SELECT 1 FROM reports_sent WHERE wallet = ? AND day = ?").get(u.wallet, today)) continue;
+    db.prepare("INSERT INTO reports_sent (wallet, day) VALUES (?, ?)").run(u.wallet, today);
+    const r = summarise(ledgerEntries(db, u.wallet), today - 86400, today);
+    if (r.entries.length) await alert(db, u.wallet, "DailyReport", String(today), reportText(r, "Yesterday", sym));
+  }
   for (const l of db.prepare("SELECT * FROM paylinks WHERE next_due IS NOT NULL AND next_due < ? AND (missed_alerted_for IS NULL OR missed_alerted_for != next_due)").all(now) as any[]) {
     db.prepare("UPDATE paylinks SET missed_alerted_for = ? WHERE id = ?").run(l.next_due, l.id);
     await alert(db, l.owner, "MissedPayment", l.id, `Expected payment missed: "${l.label}"${l.expected_amount ? ` (${fmt(l.expected_amount)} ${sym(l.token)})` : ""} was due ${new Date(l.next_due * 1000).toUTCString()}. tendr cannot see cash or transfers made outside tendr.`);

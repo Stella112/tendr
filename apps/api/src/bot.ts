@@ -4,13 +4,15 @@ import { Bot, webhookCallback } from "grammy";
 import type { FastifyInstance } from "fastify";
 import type { Db } from "./db";
 import { setSender } from "./notify";
+import { ledgerEntries, periodStart, reportText, summarise } from "./ledger";
+import { TOKENS } from "@tendr/chain";
 
 export type OwnerActions = {
   approve: (owner: string, prefix: string) => Promise<any>;
   setHold: (owner: string, projectId: string, held: boolean) => Promise<any>;
 };
 
-const HELP = "tendr commands:\n/status: your projects, mandates and waiting approvals\n/hold <project>: stop releases on a project\n/resume <project>: allow releases again\n/approve <request>: approve a payment waiting for you\n/help: this message\nGet a link code from the tendr dashboard, then send /start <code>.";
+const HELP = "tendr commands:\n/status: your projects, mandates and waiting approvals\n/report [day|week|month]: money in and out through tendr\n/hold <project>: stop releases on a project\n/resume <project>: allow releases again\n/approve <request>: approve a payment waiting for you\n/help: this message\nGet a link code from the tendr dashboard, then send /start <code>.";
 const amt = (v: string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0")}`.replace(/\.?0+$/, ""); };
 
 export async function handleCommand(db: Db, act: OwnerActions, chatId: string, text: string, now = Math.floor(Date.now() / 1000)): Promise<string> {
@@ -43,6 +45,12 @@ export async function handleCommand(db: Db, act: OwnerActions, chatId: string, t
       const s = db.prepare("SELECT expiry, revoked FROM sessions WHERE wallet = ?").get(owner) as any;
       lines.push(s ? (s.revoked ? "Agent key: revoked." : `Agent key: active until ${new Date(s.expiry * 1000).toUTCString()}.`) : "Agent key: not granted.");
       return lines.join("\n");
+    }
+    if (cmd === "/report") {
+      const period = arg === "day" || arg === "month" ? arg : "week";
+      const now = Math.floor(Date.now() / 1000);
+      const sym = (t: string) => t === TOKENS.cNGN.toLowerCase() ? "cNGN" : t === TOKENS.USDT.toLowerCase() ? "USDT" : "tokens";
+      return reportText(summarise(ledgerEntries(db, owner), periodStart(period, now), now + 1), period === "day" ? "Today" : `This ${period}`, sym);
     }
     if (cmd === "/hold" || cmd === "/resume") {
       if (!arg) return `Send ${cmd} <project id>. /status lists them.`;
