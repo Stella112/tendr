@@ -174,3 +174,4 @@ Sources: @altananetwork/sdk 1.2.0 `dist/internal/signer.d.ts` and `dist/createPa
 - Attempt 1: session created (QR served), then the script died on a network timeout to the Self API while polling. `getAgentsForHuman` afterwards: 0 agents.
 - Attempt 2: polling made retry-safe; Maris scanned and the Self app declined the request several times. The cause is not known (not reported to us). Stopped at Maris's request. No agent registered, no key stored.
 - Status: OPEN. Self track not entered until a registration succeeds.
+- 2026-12-04 23:57 Lagos, screenshot from Maris: the event page header now shows "CELO ✓ ALL SET" (agent wallet saved; the saved address is not visible in the screenshot, and the one suggested was 0xDeB7C9F7DBa79274872CDc4b0F878E9618fd598f). The "Smart Agentic Wallets | Altana" track is selected; its requirement list is still not visible on that view.
