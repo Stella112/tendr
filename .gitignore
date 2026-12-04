@@ -9,3 +9,4 @@ contracts/out/
 contracts/cache/
 .altana-session.json
 .phase1-state.json
+.phase2-state.json

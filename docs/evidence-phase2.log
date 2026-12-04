@@ -1,0 +1,20 @@
+2026-12-04T15:36:30.455Z deploy C1 v2=0x103fe41ce2f630dccd1703a2e8b9d0878db9bf78 tx=0xdf7daad248dc3ed24e3ac9ea403a6ae23a961c69803174b490cc79d5be99504d status=success
+2026-12-04T15:36:30.456Z test addresses {"contractor":"0x50B3AcB04230e2488Cb97B205B3993A5cEC10aed","garage":"0x207E55dD33425f49EDcF15BF39f9336dc59dD446","supplier":"0x432592AEC3cf1d967a0DA276dd51B63fEC455a03","repairOperator":"0xe4cD73C06EC2Eed5A186FF6d1A31D4d67f4966a5","staff":"0xc0B149Ec8346B7637A4DEe61225e1a040aA2DD4e","unapprovedGarage":"0x49D9F8925Fd486DD020E22dd7EeEb955EFf06B51","verifier":"0xff2692325D9dc5Afd040759Bb5B22171E03052d6"}
+2026-12-04T15:36:40.303Z owner CELO=0.832180975030366 cNGN=1351066818
+2026-12-04T15:37:09.163Z setup (approve + project 1 + mandates 1,2) {"ok":true,"txHash":"0x0dd7e73b5c10310318a7afa92cae9cc96065f527aff579404264c756e6c09cf6","statusCode":200} verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T15:37:09.495Z event ProjectCreated id=1
+2026-12-04T15:37:09.497Z event MandateCreated id=1
+2026-12-04T15:37:09.499Z event MandateCreated id=2
+2026-12-04T15:37:43.969Z grant session (pay + releaseStage on C1 v2) status=granted legs=[{"chainId":42220,"kind":"account","status":"CONFIRMED","transactionHash":"0xd3ee68da1df008919b10866d9222eaae18f9a5d7ebe842ffcb475650d9f4ac2c"}]
+2026-12-04T15:37:52.648Z owner CELO=0.3679161271963203 cNGN=1351066818
+2026-12-04T15:38:16.152Z M1 release stage 1 (300000000 to contractor) {"ok":true,"txHash":"0x4c47329726725d0bf09586f14c760c36cb183924c289ef77b4b688208b87fe9f","statusCode":200} verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T15:38:16.540Z contractor cNGN +300000000
+2026-12-04T15:38:16.542Z M1 re-claim stage 1 refused by engine: not the next open stage
+2026-12-04T15:38:16.561Z M1 wrong verifier signature refused by engine: invalid verifier signature
+2026-12-04T15:38:24.424Z M1 release stage 2 (400000000 to contractor) {"ok":true,"txHash":"0xdcecc726d42d5966fb0cd5fa9d0ca945bd77db1a5a1f74b40aeb0fe4ce49d2e8","statusCode":200} verifyTx={"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}
+2026-12-04T15:38:24.731Z contractor cNGN +400000000
+2026-12-04T15:38:33.546Z owner CELO=0.16507463752647847 cNGN=651066818
+2026-12-04T15:38:51.510Z M2 repair 100 cNGN to approved garage: {"ok":false,"code":"insufficient_funds","message":"Quote has asset deficits and is expected to fail. Add funds and try again."} -> Failed
+2026-12-04T15:38:51.511Z M2 repair 50 cNGN to unapproved garage: engine Blocked (payee not on the approved list), nothing sent
+2026-12-04T15:38:56.902Z M2 bypass engine, send to unapproved garage anyway: {"ok":false,"code":"unknown","message":"0xa0a30653. Try again; the debug log has the whole failure."}
+2026-12-04T15:39:05.183Z owner CELO=0.16507463752647847 cNGN=651066818
