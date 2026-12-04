@@ -1,0 +1,3 @@
+tx=0x7723d4a41e08328219f8408bb7794542a6bf4a76393e2f76c40d5ed48a0e8ba7
+status=success block=84491894 gasUsed=22370
+verifyTx={"codes":["celo_a31db52de193"],"schemaId":0}

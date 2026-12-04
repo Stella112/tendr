@@ -22,8 +22,11 @@ Raw log of the read-only spike: `docs/evidence-v0-readonly.log` (from `scripts/v
 - Both match the CLAUDE.md addresses and the Textile address book (fx-docs.textilecredit.com/protocol/address-book.html).
 - Contract code present on mainnet for every address below (bytes of runtime code in the log).
 
-## V1. RPC and build wallet — OPEN
-RPC and chain ID proven (V0). Build wallet does not exist yet and is not funded; no tagged transfer sent. Blocked on: attribution code + build wallet (see questions).
+## V1. RPC and build wallet — PASS
+Build wallet `0xDeB7C9F7DBa79274872CDc4b0F878E9618fd598f` (supplied by Maris) funded: CELO=2.21 USDT=1.79537 (scripts/address.ts). Tagged zero-value tx to self: `0x7723d4a41e08328219f8408bb7794542a6bf4a76393e2f76c40d5ed48a0e8ba7`, status success, block 84491894 (docs/evidence-v1-v2.log).
+
+## V2 onchain — PASS
+`verifyTx` on that tx returned `{"codes":["celo_a31db52de193"],"schemaId":0}`.
 
 ## V2. Attribution tags — DOCS + unit tests PASS, onchain OPEN
 

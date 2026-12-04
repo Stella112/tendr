@@ -4,3 +4,4 @@ Every counted transaction, with its purpose and decoded tag. None yet: no counte
 
 | Tx hash | Date | Purpose | From (role) | verifyTx codes |
 |---|---|---|---|---|
+| 0x7723d4a41e08328219f8408bb7794542a6bf4a76393e2f76c40d5ed48a0e8ba7 | 2026-12-04 | V1/V2 tag check (build wallet self-tx, 0 value; not user activity) | build wallet | celo_a31db52de193 |
