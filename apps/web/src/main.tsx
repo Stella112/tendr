@@ -5,7 +5,7 @@ import "./styles.css";
 import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAccount, ownerKey, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
 import { createMandate, createProject, executeSwap, grantAgent, payRefund, quoteUsdtToCngn, revokeAgent } from "./owner";
 
-const REPORT = "https://github.com/"; // replaced with the repo issues URL once the public repo exists
+const REPORT = "https://github.com/Stella112/tendr/issues/new";
 
 function useRoute() {
   const [h, setH] = useState(location.hash.slice(1) || "/");

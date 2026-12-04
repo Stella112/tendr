@@ -4,7 +4,7 @@
 
 tendr is an agent that looks after businesses and assets you own but don't run yourself. You give someone limited authority over money. tendr enforces the limits onchain, and you see every payment.
 
-Live: **https://gettendr.xyz** (Celo mainnet, chain 42220)
+Live: **https://gettendr.xyz** (Celo mainnet, chain 42220) · Code: https://github.com/Stella112/tendr · Problems: [open an issue](https://github.com/Stella112/tendr/issues/new)
 
 ## The problem
 
@@ -86,7 +86,7 @@ A non-technical walkthrough is in [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md)
 - **The owner key lives in the owner's browser** (localStorage). Altana's passkey wallets would avoid this. We didn't ship them because there is no documented way for a passkey wallet to sign Textile's quote request, and testing costs about 11 CELO (`docs/VERIFIED.md` V12–V13, `docs/BACKLOG.md`).
 - **A new Altana wallet costs about 11 CELO** for its one-time onchain key registration ([top-up tx](https://celoscan.io/tx/0x44c944659515bf67bb47a86fa840dc6d2dd7d1213add2d8253ae069211588202)). Each later action costs about 0.1–0.3 CELO in relay fees.
 - **Altana session grants and revokes don't carry our attribution tag.** Payments and swaps through the wallet do (`altana,celo_a31db52de193`).
-- **Telegram alerts** are built and tested offline, but the live bot isn't connected yet. Until then, alerts appear in the dashboard's activity list.
+- **Telegram alerts** run through [@tendragentbot](https://t.me/tendragentbot) (webhook on gettendr.xyz). A real alert run on a fresh account has not been recorded yet.
 - **MiniPay** has not been tested (gate G5 is open).
 - tendr only sees payments made through its own pay links. It cannot see cash or bank transfers.
 - Not built: custody, fiat on- and off-ramps, KYC, disputes beyond hold and revoke, multi-contractor projects (`docs/BACKLOG.md`).
