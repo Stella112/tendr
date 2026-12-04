@@ -17,3 +17,24 @@ describe("invoice drafts", () => {
     expect(d.payee).toBeNull(); expect(d.amount).toBeNull(); expect(d.notes).toHaveLength(3);
   });
 });
+
+import { draftFromText, spokenAmount, spokenInvoice } from "./drafts";
+describe("voice drafts", () => {
+  it("reads amounts the way phones transcribe them", () => {
+    expect(spokenAmount("pay 15,000 naira")).toBe(15_000_000_000n);
+    expect(spokenAmount("15k")).toBe(15_000_000_000n);
+    expect(spokenAmount("1.5 million")).toBe(1_500_000_000_000n);
+    expect(spokenAmount("no amount")).toBeNull();
+  });
+  it("reads invoice numbers", () => {
+    expect(spokenInvoice("for invoice INV-42")).toBe("INV-42");
+    expect(spokenInvoice("invoice number 0042")).toBe("0042");
+    expect(spokenInvoice("receipt no 7781")).toBe("7781");
+  });
+  it("builds a draft, naming one payee only", () => {
+    const d = draftFromText("Pay Mama Bisi garage 15,000 naira for invoice INV 42", payees);
+    expect(d).toMatchObject({ payee: "0xa", amount: "15000000000", invoiceNumber: "INV-42", notes: [] });
+    expect(draftFromText("pay Dangote 5000", payees).payee).toBeNull(); // two Dangote payees: ambiguous
+    expect(draftFromText("pay Dangote Cement 5000 dollars", payees).notes).toHaveLength(1);
+  });
+});

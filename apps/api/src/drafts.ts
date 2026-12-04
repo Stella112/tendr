@@ -60,3 +60,32 @@ export function buildDraft(read: InvoiceRead, payees: { address: string; label: 
   if (read.currency && !/ngn|₦|naira|cngn/i.test(read.currency)) notes.push(`The invoice is in ${read.currency}, not naira. Check the amount before you send.`);
   return { payee: p?.address ?? null, payeeLabel: p?.label ?? null, amount: amount?.toString() ?? null, invoiceNumber: read.invoice_number?.slice(0, 60) ?? null, read, notes };
 }
+
+// ---- Voice notes: the phone turns speech into text (browser speech recognition); this turns the text into a
+// draft with fixed rules, no model. Example: "pay Mama Bisi Garage 15,000 naira for invoice INV-42".
+const WORDNUM: Record<string, bigint> = { thousand: 1_000n, k: 1_000n, million: 1_000_000n, m: 1_000_000n };
+/** First money amount in the text, in 6-decimal units: "15,000", "15000.50", "15k", "15 thousand", "1.5 million". */
+export function spokenAmount(text: string): bigint | null {
+  const m = text.toLowerCase().match(/(\d[\d,]*(?:\.\d{1,6})?)\s*(thousand|million|k\b|m\b)?/);
+  if (!m) return null;
+  const base = toUnits(m[1]); if (base === null) return null;
+  return m[2] ? base * WORDNUM[m[2].trim()] : base;
+}
+/** The one approved payee whose label appears in the text (all of its words), or none. */
+export function spokenPayee(text: string, payees: { address: string; label: string }[]) {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const hits = payees.filter((p) => { const w = p.label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((x) => x.length > 1 && !["ltd", "limited", "and", "the", "co"].includes(x));
+    return w.length > 0 && w.every((x) => t.includes(` ${x} `)); });
+  return hits.length === 1 ? hits[0] : null;
+}
+export function spokenInvoice(text: string): string | null {
+  const m = text.match(/\b(?:invoice|receipt|inv)\s*(?:number|no\.?|#)?\s*([A-Za-z]*[-\s]?\d[\w-]*)/i);
+  return m ? m[1].replace(/\s+/g, "-").toUpperCase().slice(0, 60) : null;
+}
+export function draftFromText(text: string, payees: { address: string; label: string }[]) {
+  const p = spokenPayee(text, payees); const amount = spokenAmount(text); const invoiceNumber = spokenInvoice(text); const notes: string[] = [];
+  if (!p) notes.push("No single approved payee was named. Choose the payee yourself.");
+  if (amount === null) notes.push("No amount was heard. Type the amount yourself.");
+  if (/\b(dollar|dollars|usd|usdt)\b/i.test(text)) notes.push("You said dollars, but this mandate pays in naira (cNGN). Check the amount.");
+  return { payee: p?.address ?? null, payeeLabel: p?.label ?? null, amount: amount?.toString() ?? null, invoiceNumber, heard: text.slice(0, 300), notes };
+}

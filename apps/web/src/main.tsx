@@ -417,7 +417,25 @@ function Operator({ id }: { id: string }) {
     if (r.payee) setPayee(r.payee); if (r.amount) setAmt(fmt(r.amount)); if (r.invoiceNumber) setInv(r.invoiceNumber);
     return r;
   });
+  const [said, setSaid] = useState(""); const [listening, setListening] = useState(false); const vx = useAction<any>();
+  const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  const draftText = (text: string) => vx.run(async () => {
+    const r = await api(`/api/mandates/${id}/draft-from-text`, await phoneSigned("draft-from-text", { mandateId: id, text }));
+    if (r.payee) setPayee(r.payee); if (r.amount) setAmt(fmt(r.amount)); if (r.invoiceNumber) setInv(r.invoiceNumber);
+    return r;
+  });
+  const listen = () => {
+    const rec = new SR(); rec.lang = "en-NG"; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = (e: any) => { const t = e.results[0][0].transcript; setSaid(t); draftText(t); };
+    rec.onerror = (e: any) => vx.run(async () => { throw new Error(e.error === "not-allowed" ? "Microphone permission was refused. Type it instead." : `Could not hear that (${e.error}). Type it instead.`); });
+    rec.onend = () => setListening(false); setListening(true); rec.start();
+  };
   return <div className="card">{d && <><h1>Request a payment</h1><p className="mut">{d.label}. Up to {fmt(d.per_payment_cap)} cNGN per payment.</p>
+    <div className="card"><label>Say or type it</label><p className="mut">For example: "Pay Mama Bisi Garage 15,000 for invoice 42".</p>
+      {SR && <button className="secondary" disabled={listening || vx.busy} onClick={listen}>{listening ? "Listening…" : "🎤 Speak the request"}</button>}
+      <Field label={SR ? "Or type it" : "Type it (voice is not supported in this browser)"} value={said} set={setSaid} />
+      <button className="secondary" disabled={vx.busy || !said.trim()} onClick={() => draftText(said)}>{vx.busy ? "Reading…" : "Fill the form from this"}</button>
+      {vx.res && <p className="mut">Filled from what you said. Check every field before you send.</p>}{vx.res?.notes.map((n: string) => <p key={n} className="err">{n}</p>)}<Err m={vx.err} /></div>
     {feat?.invoicePhoto && <><label className="btn secondary">{ph.busy ? "Reading the photo…" : "Fill from a photo of the invoice"}<input type="file" accept="image/*" capture="environment" hidden disabled={ph.busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) readPhoto(f); e.target.value = ""; }} /></label>
       {ph.res && <div className="card"><p className="mut">Filled from the photo. Check every field before you send: the photo reader can make mistakes, and tendr's limits still decide what gets paid.</p>{ph.res.notes.map((n: string) => <p key={n} className="err">{n}</p>)}</div>}<Err m={ph.err} /></>}
     <label>Pay to</label><select value={payee} onChange={(e) => setPayee(e.target.value)}><option value="">Choose…</option>{d.payees.map((p: any) => <option key={p.address} value={p.address}>{p.label}</option>)}</select>

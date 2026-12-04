@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { onHand, reconcile, supplierPrices, type Move } from "./inventory";
-import { buildDraft, claudeReader, MEDIA, type Reader } from "./drafts";
+import { buildDraft, claudeReader, draftFromText, MEDIA, type Reader } from "./drafts";
 import "dotenv/config";
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
@@ -156,6 +156,15 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const payees = db.prepare("SELECT address, label FROM payees WHERE mandate_id = ?").all(m.id) as any[];
     let read; try { read = await reader(image, mediaType); } catch (e) { throw new HttpError(502, `could not read the photo: ${(e as Error).message}`); }
     return buildDraft(read, payees);
+  });
+
+  app.post("/api/mandates/:id/draft-from-text", async (req: any) => {
+    const { signer, body } = await auth("draft-from-text", req);
+    const m = db.prepare("SELECT id, operator FROM mandates WHERE id = ?").get(String(req.params.id)) as any;
+    if (!m || String(body.mandateId) !== m.id) throw new HttpError(404, "mandate not found");
+    if (signer !== m.operator) throw new HttpError(403, "only this mandate's operator can draft requests");
+    const text = String(body.text ?? "").slice(0, 500); if (!text.trim()) throw new HttpError(400, "nothing was heard");
+    return draftFromText(text, db.prepare("SELECT address, label FROM payees WHERE mandate_id = ?").all(m.id) as any[]);
   });
 
   // ---- S3: operator payment request ----

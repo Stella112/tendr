@@ -226,4 +226,13 @@ describe("api", () => {
     expect(q).toMatchObject({ amount: "100000000" });
     expect(q.invoice_number).toMatch(/^POIT/);
   });
+  it("drafts a request from a voice note's text: operator only", async () => {
+    const { app } = setup();
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { c1Id: "1", operator: operator.address, mode: "vehicle", payees: [{ address: garage, label: "Mama Bisi Garage" }] }) });
+    const body = { mandateId: "m_1", text: "pay mama bisi garage 12k for invoice 88" };
+    expect((await app.inject({ method: "POST", url: "/api/mandates/m_1/draft-from-text", payload: await sg(owner, "draft-from-text", body) })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: "/api/mandates/m_1/draft-from-text", payload: await sg(operator, "draft-from-text", body) })).json())
+      .toMatchObject({ payee: garage.toLowerCase(), amount: "12000000000", invoiceNumber: "88" });
+  });
 });
