@@ -157,13 +157,13 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   }
   const r2j = (r: any) => ({ ...r, amount: r.amount.toString() });
 
-  app.post("/api/requests/:id/approve", async (req: any) => {
-    const { signer } = await auth("approve", req);
-    const id = findRequest(req.params.id);
+  async function approve(signer: string, prefix: string) {
+    const id = findRequest(prefix);
     let r; try { r = engine().ownerApprove(id, signer as Address); } catch (x) { throw new HttpError(403, (x as Error).message); }
     saveRequest(db, r);
     return r.state === "Approved" ? settle(id) : r2j(r);
-  });
+  }
+  app.post("/api/requests/:id/approve", async (req: any) => { const { signer } = await auth("approve", req); return approve(signer, req.params.id); });
   function findRequest(prefix: string): Hex {
     const r = db.prepare("SELECT request_id FROM requests WHERE request_id LIKE ? AND state = 'PendingApproval'").all(`${lc(prefix)}%`) as any[];
     if (r.length !== 1) throw new HttpError(404, "no single pending request matches");
@@ -209,13 +209,16 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
 
   app.post("/api/projects/:id/hold", async (req: any) => {
     const { signer, body } = await auth("hold", req);
-    const p = db.prepare("SELECT owner, name FROM projects WHERE id = ?").get(req.params.id) as any;
-    if (!p || p.owner !== signer) throw new HttpError(403, "not your project");
-    db.prepare("UPDATE projects SET held = ? WHERE id = ?").run(body.held ? 1 : 0, req.params.id);
-    await alert(db, signer, body.held ? "Held" : "Unheld", req.params.id, `${p.name}: releases ${body.held ? "on hold" : "resumed"}.`);
-    if (!body.held) { const next = db.prepare("SELECT idx FROM stages WHERE project_id = ? AND state = 'Confirmed' ORDER BY idx LIMIT 1").get(req.params.id) as any; if (next) return releaseStage(req.params.id, next.idx); }
-    return { ok: true };
+    return setHold(signer, req.params.id, !!body.held);
   });
+  async function setHold(signer: string, projectId: string, held: boolean) {
+    const p = db.prepare("SELECT owner, name FROM projects WHERE id = ?").get(projectId) as any;
+    if (!p || p.owner !== signer) throw new HttpError(403, "not your project");
+    db.prepare("UPDATE projects SET held = ? WHERE id = ?").run(held ? 1 : 0, projectId);
+    await alert(db, signer, held ? "Held" : "Unheld", projectId, `${p.name}: releases ${held ? "on hold" : "resumed"}.`);
+    if (!held) { const next = db.prepare("SELECT idx FROM stages WHERE project_id = ? AND state = 'Confirmed' ORDER BY idx LIMIT 1").get(projectId) as any; if (next) return releaseStage(projectId, next.idx); }
+    return { ok: true };
+  }
 
   // ---- C5b pay links ----
   app.post("/api/paylinks", async (req: any) => {
@@ -281,7 +284,7 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     app.register(fstatic, { root: resolve(opts.webDir) });
     app.setNotFoundHandler((req, reply) => req.url.startsWith("/api") ? reply.status(404).send({ error: "not found" }) : reply.sendFile("index.html"));
   }
-  return { app, db, engine, agent, releaseStage, settle };
+  return { app, db, engine, agent, releaseStage, settle, approve, setHold };
 }
 
 /** Periodic checks: missed expected payments, keys expiring within 48 h. */

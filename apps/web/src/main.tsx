@@ -45,9 +45,12 @@ function OwnerSetup({ done }: { done: () => void }) {
   return <div className="card">
     <h1>Your owner wallet</h1>
     <p className="mut">Your owner key stays in this browser. tendr's server never sees it. Write the backup down somewhere safe: if you lose it, you lose control of the wallet.</p>
-    <button onClick={() => a.run(async () => { const key = newOwnerKey(); done(); return key; })}>Create a new owner wallet</button>
+    {!a.res && <button onClick={() => a.run(async () => newOwnerKey())}>Create a new owner wallet</button>}
+    {a.res && <div className="card"><b>Your backup key. Write it down now and keep it private.</b><code style={{ wordBreak: "break-all", display: "block", margin: "8px 0" }}>{a.res}</code>
+      <p className="mut">Anyone with this key controls the wallet. tendr cannot recover it for you.</p>
+      <button onClick={done}>I have written it down</button></div>}
     <Field label="Or paste an existing owner key" value={k} set={setK} ph="0x…" type="password" />
-    <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return ""; })}>Use this key</button>
+    <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return null as any; })}>Use this key</button>
     <p className="mut">A new Altana wallet on Celo needs about 11 CELO once for its onchain registration, plus small fees for each action (0.1–0.3 CELO in our tests).</p>
     <Err m={a.err} />
   </div>;

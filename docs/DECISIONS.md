@@ -28,3 +28,9 @@
 | D24 | 2026-12-04 | Bot lives inside apps/api (grammY webhook route). One Node service serves API, webhook and built web app. | CLAUDE.md §6 allows it; simplest. | yes |
 | D25 | 2026-12-04 | Owner admin key lives only in the owner's browser (imported or generated, stored in localStorage, with a backup prompt). Owner actions (create project/mandate, grant, revoke, fund) run in the browser through the Altana SDK. Server holds only per-wallet agent session keys. Passkey wallets left for later (each new Altana wallet costs ~10 CELO anyway). | CLAUDE.md §3.C.13; simplest path that works with the existing owner wallet. | yes |
 | D26 | 2026-12-04 | Textile quote requests are proxied by the API (`/api/textile/quote`), forwarding the browser-signed taker proof; no secrets involved. | Browser CORS to api.textilecredit.com unverified; proxy removes the risk. | yes |
+
+## D27. A linked Telegram chat acts as the owner for /hold, /resume and /approve (2026-12-04)
+The chat is linked with a one-time code (15 minutes, single use) that only an owner-signed request can create, so the chat stands in for the owner's signature for these three commands. A chat can be linked to one wallet at a time. Webhook mode (secret checked by grammY's secretToken) when PUBLIC_BASE_URL is https; long polling locally. The bot runs only if TELEGRAM_BOT_TOKEN is set.
+
+## D28. A new owner key is shown once as a backup before the dashboard opens (2026-12-04)
+Found in the browser check: the first build went straight to the dashboard and never showed the key.

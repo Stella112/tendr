@@ -16,3 +16,5 @@
 - apps/api/src/start.ts serves the API and the built web app on one port (8787 by default), with a 60 s tick for missed-payment and key-expiry alerts. Smoke run: /api/health returned ok with C1 v2 and chain 42220; / and /pay/abc returned index.html; /api/nope returned a JSON 404.
 - API tests: 24 passed.
 - Still to do: Telegram bot (waiting for a token), a real phone run, screenshots.
+- Telegram bot (apps/api/src/bot.ts): /start <code>, /status, /hold, /resume, /approve, /help; 6 offline tests (30 API tests pass). Not run against Telegram yet: no token.
+- Local browser check at phone size (375x812) with a throwaway, unfunded key, no transactions: owner setup shows the backup key, the dashboard reads mainnet balances, a signed call returned a Telegram link code, an empty project form shows "Contractor: not a valid wallet address", an unknown pay link shows "pay link not found". No console errors. Not yet tested: anything that signs a transaction, MiniPay, a real phone.
