@@ -1,0 +1,16 @@
+{
+  "name": "@tendr/altana",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@altananetwork/sdk": "1.2.0",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}
