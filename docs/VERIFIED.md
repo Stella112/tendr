@@ -150,3 +150,11 @@ Test owner `0xeE74ba886b522bC62415476B9A9B3363C925ef9A` (generated, key in .env)
 - M2 approved garage 100 cNGN: `0xfcbacb4704db746f480fcfa38c453c1e9227daeb958176b30b60004c5f21186e` (tagged). Unapproved garage: engine Blocked; bypassing the engine, C1 refused `PayeeNotAllowed` (0xa0a30653).
 - M3 supplier 60 cNGN: `0x98065b8fd107cbee05e11ca95af0474f7a78a3880d5db06a2d715f1af1c94a4a` (tagged). 101 cNGN: engine Blocked (over per-payment cap). 90 cNGN: PendingApproval.
 - Relay fees observed: ~0.1–0.3 CELO per action on Celo.
+
+## V12. Can the owner use a wallet app instead of a pasted key? (2026-12-04)
+Sources: @altananetwork/sdk 1.2.0 `dist/internal/signer.d.ts` and `dist/createPasskeyWallet.d.ts` (installed package); docs.altana.network pages /use-cases/7-onboard-from-browser-wallets, /sdk/create-passkey-wallet, /sdk/recover-from-passkey, /getting-started/passkey, /sdk/grant-session, /sdk/revoke-session, /sdk/execute (read 2026-12-04).
+- Browser wallets cannot be the admin signer. SDK source: "Injected browser wallets (MetaMask, Trust Wallet, Rabby, …) are NOT a signer type: they refuse the two signatures the 7702 flow needs". Docs: `SignerType` is "privateKey" | "passkey", no injected signer.
+- Supported alternative: passkey admin (WebAuthn P-256). `client.createPasskeyWallet({ name, rpId })` creates it; `client.recoverFromPasskey({ rpId })` re-opens it on any device where the passkey is synced (iCloud Keychain / Google Password Manager). Recover docs: "Drop-in compatible with client.execute, client.grantSession". revokeSession supports passkey sessions.
+- Docs recommend: passkey as admin, browser wallet only to fund it.
+- Cost: "Same as createWallet": the first execute registers the admin key in KeyStore (our privateKey wallet paid about 11 CELO for this). No amount is stated in the docs; quoteGrantSession gives live figures.
+- Limits: the passkey is bound to the rpId (defaults to the page host); recovery needs the same rpId and a wallet that has transacted once. MiniPay / in-app webview support: not stated (unverified). Adding a passkey to an existing privateKey wallet: not documented (unverified). Losing all synced passkeys: not documented.
