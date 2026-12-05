@@ -51,7 +51,7 @@ function OwnerSetup({ done }: { done: () => void }) {
       <button className="secondary" disabled={pk.busy} onClick={() => pk.run(async () => { const r = await recoverPasskeyOwner(); done(); return r; })}>I already have a tendr passkey</button>
       <Err m={pk.err} />
       <p className="mut">Converting dollars on Textile FX does not work from a passkey wallet yet. Use a backup-key wallet for the Diaspora funding step.</p>
-      {!useKey && <a href="javascript:void 0" onClick={() => setUseKey(true)}>Use a backup key instead</a>}
+      {!useKey && <button className="secondary" onClick={() => setUseKey(true)}>Use a backup key instead</button>}
     </>}
     {useKey && <>
       <p className="mut">Backup-key wallet: the key stays in this browser and tendr's server never sees it. If you lose the key, you lose the wallet.</p>
