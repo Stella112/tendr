@@ -398,7 +398,7 @@ function Operator({ id }: { id: string }) {
   };
   return <div className="card">{d && <><h1>Request a payment</h1><p className="mut">{d.label}. Up to {fmt(d.per_payment_cap)} cNGN per payment.</p>
     <div className="card"><label>Say or type it</label><p className="mut">For example: "Pay Mama Bisi Garage 15,000 for invoice 42".</p>
-      {SR && <button className="secondary" disabled={listening || vx.busy} onClick={listen}>{listening ? "Listening…" : "🎤 Speak the request"}</button>}
+      {SR && <button className="secondary" disabled={listening || vx.busy} onClick={listen}>{listening ? "Listening…" : "Speak the request"}</button>}
       <Field label={SR ? "Or type it" : "Type it (voice is not supported in this browser)"} value={said} set={setSaid} />
       <button className="secondary" disabled={vx.busy || !said.trim()} onClick={() => draftText(said)}>{vx.busy ? "Reading…" : "Fill the form from this"}</button>
       {vx.res && <p className="mut">Filled from what you said. Check every field before you send.</p>}{vx.res?.notes.map((n: string) => <p key={n} className="err">{n}</p>)}<Err m={vx.err} /></div>
@@ -470,7 +470,9 @@ function useMode(): [Mode, (m: Mode) => void] {
   return [m, (x) => { localStorage.setItem("tendr.mode", x); setM(x); }];
 }
 const ago = (t: number) => { const s = Math.floor(Date.now() / 1000) - t; return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`; };
-const EVIC: Record<string, string> = { Paid: "✅", Blocked: "⛔", PendingApproval: "⏳", Released: "🏗️", Claimed: "🔨", Confirmed: "✍️", PaymentReceived: "💰", Funded: "💱", KeyGranted: "🔑", KeyRevoked: "🔒", Restock: "📦", RestockOrder: "📦", StockCountDiffers: "⚠️", Failed: "❗" };
+const ICONS: Record<string, string> = {"bell": "<path d=\"M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z\"/><path d=\"M10 20.5a2 2 0 0 0 4 0\"/>", "gear": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/>", "home": "<path d=\"M4 11 12 4l8 7v9h-5v-6H9v6H4z\"/>", "book": "<path d=\"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z\"/><path d=\"M5 17a3 3 0 0 1 3-3h11\"/>", "wallet": "<rect x=\"3.5\" y=\"6\" width=\"17\" height=\"13\" rx=\"2\"/><path d=\"M16 12.5h4.5\"/><path d=\"M6 6l9-3 1 3\"/>", "guardian": "<path d=\"M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z\"/><path d=\"m9 12 2 2 4-4\"/>"};
+const Ico = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[n] }} />;
+const EVBAD = new Set(["Blocked", "KeyRevoked", "StockCountDiffers", "PaymentMissed", "Failed"]);
 
 function useOwnerData() {
   const acct = ownerAccount();
@@ -519,11 +521,11 @@ const PRIMARY: Record<Mode, { t: string; href: string }> = { shop: { t: "Set up 
 function Shell({ tab, children, mode, setMode, alerts }: { tab: string; children: ReactNode; mode: Mode; setMode: (m: Mode) => void; alerts?: number }) {
   return <div className="shell">
     <div className="topbar"><div className="t1"><a className="logo" href="#/">tendr</a>
-      <div style={{ display: "flex", gap: 8 }}><a className="iconbtn" href="#/app/guardian" aria-label="Alerts">🔔{!!alerts && <span className="dot" />}</a><a className="iconbtn" href="#/app/settings" aria-label="Settings">⚙️</a></div></div>
-      <div className="modes">{MODES.map((m) => <button key={m.id} className={m.id === mode ? "on" : ""} onClick={() => setMode(m.id)}>{m.ic} {m.label}</button>)}</div></div>
+      <div style={{ display: "flex", gap: 8 }}><a className="iconbtn" href="#/app/guardian" aria-label="Alerts"><Ico n="bell" />{!!alerts && <span className="dot" />}</a><a className="iconbtn" href="#/app/settings" aria-label="Settings"><Ico n="gear" /></a></div></div>
+      <div className="modes">{MODES.map((m) => <button key={m.id} className={m.id === mode ? "on" : ""} onClick={() => setMode(m.id)}>{m.label}</button>)}</div></div>
     <main>{children}</main>
-    <nav className="bottomnav">{[["home", "🏠", "Home", "#/app"], ["book", "📒", "Book", "#/app/book"], ["wallet", "👛", "Wallet", "#/app/wallet"], ["guardian", "🛡️", "Guardian", "#/app/guardian"]].map(([k, ic, t, h]) =>
-      <a key={k} href={h} className={tab === k ? "on" : ""}><span>{ic}</span>{t}</a>)}</nav>
+    <nav className="bottomnav">{[["home", "Home", "#/app"], ["book", "Book", "#/app/book"], ["wallet", "Wallet", "#/app/wallet"], ["guardian", "Guardian", "#/app/guardian"]].map(([k, t, h]) =>
+      <a key={k} href={h} className={tab === k ? "on" : ""}><Ico n={k} />{t}</a>)}</nav>
   </div>;
 }
 
@@ -543,15 +545,15 @@ function HomeTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerD
   return <>
     <div className="hero"><div className="lbl">{mode === "diaspora" ? "Money for projects at home" : mode === "hire" ? "Money from your assets" : "Shop money"}</div>
       <div className="num">₦{d ? fmt(d.cngn) : "…"}</div>
-      <div className="sub"><span>${d ? fmt(d.usdt) : "…"} USD₮</span>{prot && <span>🛡️ ₦{fmt((BigInt(prot.balance ?? 0) - BigInt(prot.surplus ?? 0)).toString())} protected</span>}</div></div>
-    <div className="primary"><a className="btn" href={PRIMARY[mode].href}>{PRIMARY[mode].t}</a><button className="secondary" style={{ width: 64, flex: "none" }} onClick={() => setSheet(true)} aria-label="More actions">＋</button></div>
+      <div className="sub"><span>${d ? fmt(d.usdt) : "…"} USD₮</span>{prot && <span>₦{fmt((BigInt(prot.balance ?? 0) - BigInt(prot.surplus ?? 0)).toString())} protected</span>}</div></div>
+    <div className="primary"><a className="btn" href={PRIMARY[mode].href}>{PRIMARY[mode].t}</a><button className="secondary" style={{ width: 64, flex: "none" }} onClick={() => setSheet(true)} aria-label="More actions">More</button></div>
     <div className="qa">{QUICK[mode].map((q) => <a key={q.t} href={q.href(w)}><span>{q.ic}</span>{q.t}</a>)}</div>
     {!!att.length && <><div className="sec-h"><h2>Needs attention</h2></div>{att.map((a) => <a key={a.t} href={a.href} style={{ textDecoration: "none", color: "inherit" }}><div className={`att ${a.kind ?? ""}`}><span className="ic">{a.ic}</span><div><b>{a.t}</b><div className="mut">{a.s}</div></div></div></a>)}</>}
     <div className="sec-h"><h2>{mode === "diaspora" ? "Projects" : mode === "hire" ? "Assets" : "Shop"}</h2><a href="#/app/book">Book ›</a></div>
     {items.length ? items.map((x: any) => <a key={x.href} className="tile" href={x.href}><span className="ic">{x.ic}</span><span className="grow"><b>{x.t}</b><span className="mut">{x.s}</span></span><span className="chev">›</span></a>)
       : d && <a className="tile" href={PRIMARY[mode].href}><span className="ic">＋</span><span className="grow"><b>Nothing here yet</b><span className="mut">{PRIMARY[mode].t}</span></span></a>}
     <div className="sec-h"><h2>Recent activity</h2><a href="#/app/guardian">All ›</a></div>
-    <div className="feed">{d?.o.events.slice(0, 6).map((e: any, i: number) => <div key={i} className="it"><span>{EVIC[e.kind] ?? "•"}</span><span>{e.detail} <Tx h={e.tx_hash} /></span><span className="when">{ago(e.at)}</span></div>)}{d && !d.o.events.length && <p className="mut">Nothing yet.</p>}</div>
+    <div className="feed">{d?.o.events.slice(0, 6).map((e: any, i: number) => <div key={i} className="it"><span className={`evdot ${EVBAD.has(e.kind) ? "bad" : ""}`} /><span>{e.detail} <Tx h={e.tx_hash} /></span><span className="when">{ago(e.at)}</span></div>)}{d && !d.o.events.length && <p className="mut">Nothing yet.</p>}</div>
     <Err m={err} />
     <Sheet open={sheet} close={() => setSheet(false)}><h2>Quick actions</h2>
       {[...QUICK.diaspora, ...QUICK.hire, ...QUICK.shop].filter((q, i, a) => a.findIndex((x) => x.t === q.t) === i).map((q) => <a key={q.t} className="tile" href={q.href(w)} onClick={() => setSheet(false)}><span className="ic">{q.ic}</span><span className="grow"><b>{q.t}</b></span><span className="chev">›</span></a>)}
@@ -608,8 +610,8 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
       <div className="row"><span>Dollars (USD₮)</span><b>${d ? fmt(d.usdt) : "…"}</b></div>
       <div className="row"><span>CELO for fees</span><b>{d ? fmt(d.celo, 18).slice(0, 6) : "…"}</b></div></div>
     {d?.alloc?.filter((t: any) => t.symbol === "cNGN").map((t: any) => <div key={t.symbol} className="card"><h2 style={{ marginTop: 0 }}>Where your naira is</h2>
-      {t.reserves.map((r: any) => <div key={r.name} className="row"><span>🛡️ {r.name}</span><span>₦{fmt(r.amount)}</span></div>)}
-      {t.stageMoney !== "0" && <div className="row"><span>🏗️ Unreleased project stages</span><span>₦{fmt(t.stageMoney)}</span></div>}
+      {t.reserves.map((r: any) => <div key={r.name} className="row"><span>{r.name}</span><span>₦{fmt(r.amount)}</span></div>)}
+      {t.stageMoney !== "0" && <div className="row"><span>Unreleased project stages</span><span>₦{fmt(t.stageMoney)}</span></div>}
       <div className="row"><span>Free to use</span><b>₦{t.surplus === null ? "?" : fmt(t.surplus)}</b></div></div>)}
     <a className="tile" href="#/fund"><span className="ic">💱</span><span className="grow"><b>Dollars → naira</b><span className="mut">Convert USD₮ to cNGN on Textile FX</span></span><span className="chev">›</span></a>
     <a className="tile" href="#/reserves"><span className="ic">🔁</span><span className="grow"><b>Naira → dollars, and protected money</b><span className="mut">Convert surplus back to USD₮. Set reserves.</span></span><span className="chev">›</span></a>
@@ -632,7 +634,7 @@ function GuardianTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
         <button className="secondary" disabled={tg.busy} onClick={() => tg.run(async () => (await api("/api/telegram/code", await ownerSigned("telegram-code", {}))).code)}>Get a link code</button>
         {tg.res && <Ok>Send <b>/start {tg.res}</b> to <a href="https://t.me/tendragentbot" target="_blank">@tendragentbot</a> within 15 minutes.</Ok>}<Err m={tg.err} /></>}</div>
     <div className="sec-h"><h2>Everything Guardian did</h2></div>
-    <div className="feed">{o?.events.map((e: any, i: number) => <div key={i} className="it"><span>{EVIC[e.kind] ?? "•"}</span><span>{e.detail} <Tx h={e.tx_hash} /></span><span className="when">{ago(e.at)}</span></div>)}{o && !o.events.length && <p className="mut">Nothing yet.</p>}</div>
+    <div className="feed">{o?.events.map((e: any, i: number) => <div key={i} className="it"><span className={`evdot ${EVBAD.has(e.kind) ? "bad" : ""}`} /><span>{e.detail} <Tx h={e.tx_hash} /></span><span className="when">{ago(e.at)}</span></div>)}{o && !o.events.length && <p className="mut">Nothing yet.</p>}</div>
   </>;
 }
 
