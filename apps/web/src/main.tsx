@@ -2,9 +2,9 @@ import { StrictMode, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
-import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAccount, ownerKey, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
+import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
 import { Landing } from "./landing";
-import { createMandate, createProject, executeSwap, grantAgent, payRefund, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
+import { createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, payRefund, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/Stella112/tendr/issues/new";
 
@@ -42,18 +42,28 @@ const asAddr = (v: string, name: string): Address => { if (!isAddress(v.trim()))
 
 // ---------------- Owner ----------------
 function OwnerSetup({ done }: { done: () => void }) {
-  const [k, setK] = useState(""); const a = useAction<string>();
+  const [k, setK] = useState(""); const a = useAction<string>(); const pk = useAction<any>(); const [useKey, setUseKey] = useState(!passkeySupported());
   return <div className="card">
     <h1>Your owner wallet</h1>
-    <p className="mut">Your owner key stays in this browser. tendr's server never sees it. Write the backup down somewhere safe: if you lose it, you lose control of the wallet.</p>
-    {!a.res && <button onClick={() => a.run(async () => newOwnerKey())}>Create a new owner wallet</button>}
-    {a.res && <div className="card"><b>Your backup key. Write it down now and keep it private.</b><code style={{ wordBreak: "break-all", display: "block", margin: "8px 0" }}>{a.res}</code>
-      <p className="mut">Anyone with this key controls the wallet. tendr cannot recover it for you.</p>
-      <button onClick={done}>I have written it down</button></div>}
-    <Field label="Or paste an existing owner key" value={k} set={setK} ph="0x…" type="password" />
-    <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return null as any; })}>Use this key</button>
-    <p className="mut">A new Altana wallet on Celo needs about 11 CELO once for its onchain registration, plus small fees for each action (0.1–0.3 CELO in our tests).</p>
-    <Err m={a.err} />
+    {passkeySupported() && <>
+      <p className="mut">Sign in with your phone's fingerprint, face or PIN. There is no key to write down: the passkey is saved in your Google or Apple account, so a new phone signed in to that account can open the wallet again. tendr never sees it.</p>
+      <button disabled={pk.busy} onClick={() => pk.run(async () => { const r = await createPasskeyOwner(); done(); return r; })}>{pk.busy ? "Waiting for your phone…" : "Create wallet with a passkey"}</button>
+      <button className="secondary" disabled={pk.busy} onClick={() => pk.run(async () => { const r = await recoverPasskeyOwner(); done(); return r; })}>I already have a tendr passkey</button>
+      <Err m={pk.err} />
+      <p className="mut">Converting dollars on Textile FX does not work from a passkey wallet yet. Use a backup-key wallet for the Diaspora funding step.</p>
+      {!useKey && <a href="javascript:void 0" onClick={() => setUseKey(true)}>Use a backup key instead</a>}
+    </>}
+    {useKey && <>
+      <p className="mut">Backup-key wallet: the key stays in this browser and tendr's server never sees it. If you lose the key, you lose the wallet.</p>
+      {!a.res && <button onClick={() => a.run(async () => newOwnerKey())}>Create a new backup-key wallet</button>}
+      {a.res && <div className="card"><b>Your backup key. Write it down now and keep it private.</b><code style={{ wordBreak: "break-all", display: "block", margin: "8px 0" }}>{a.res}</code>
+        <p className="mut">Anyone with this key controls the wallet. tendr cannot recover it for you.</p>
+        <button onClick={done}>I have written it down</button></div>}
+      <Field label="Or paste an existing owner key" value={k} set={setK} ph="0x…" type="password" />
+      <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return null as any; })}>Use this key</button>
+      <Err m={a.err} />
+    </>}
+    <p className="mut">A new wallet on Celo needs about 11 CELO once, for its onchain registration on its first action, plus small fees for each action (0.1–0.3 CELO in our tests).</p>
   </div>;
 }
 
@@ -145,7 +155,7 @@ function ProjectView({ id }: { id: string }) {
   return <div className="card">{d && <><h1>{d.name}</h1>
     <div className="row"><span>Contractor</span><code>{short(d.contractor)}</code></div><div className="row"><span>Verifier</span><code>{short(d.verifier)}</code></div>
     <h2>Stages</h2>{d.stages.map((s: any) => <div className="row" key={s.idx}><span>Stage {s.idx + 1}: {fmt(s.amount)} cNGN</span><span><span className="pill">{s.state}</span> <Tx h={s.tx_hash} /></span></div>)}
-    {ownerAccount()?.address.toLowerCase() === d.owner && <button className="secondary" disabled={h.busy} onClick={() => h.run(async () => { const r = await api(`/api/projects/${id}/hold`, await ownerSigned("hold", { held: !d.held })); reload(); return r; })}>{d.held ? "Resume releases" : "Hold releases"}</button>}
+    {ownerAddress()?.toLowerCase() === d.owner && <button className="secondary" disabled={h.busy} onClick={() => h.run(async () => { const r = await api(`/api/projects/${id}/hold`, await ownerSigned("hold", { held: !d.held })); reload(); return r; })}>{d.held ? "Resume releases" : "Hold releases"}</button>}
     <p className="mut">Contractor link: <code>{location.origin}/#/claim/{id}</code></p>
     <p className="mut">Verifier link: <code>{location.origin}/#/verify/{id}</code></p></>}<Err m={err || h.err} /></div>;
 }
@@ -174,7 +184,7 @@ function NewAgreement() {
 function AgreementView({ id }: { id: string }) {
   const { d, err, reload } = useLoad(() => api(`/api/agreements/${id}`), [id]); const c = useAction<any>(); const b = useAction<any>();
   const [brk, setBrk] = useState("1");
-  const isOwner = !!d && ownerAccount()?.address.toLowerCase() === d.owner;
+  const isOwner = !!d && ownerAddress()?.toLowerCase() === d.owner;
   const p = d?.progress;
   const label: Record<string, string> = { Completed: "Completed", OnTrack: "On track", Grace: "Behind, within grace", Overdue: "Overdue", NotStarted: "Not started" };
   return <div className="card">{d && <><h1>{d.asset}</h1><span className="pill">{d.kind}</span> <span className="pill">{label[p.status]}</span> {!d.confirmed && <span className="pill">waiting for operator</span>}
@@ -197,7 +207,7 @@ function AgreementView({ id }: { id: string }) {
 
 
 function ReportPage() {
-  const acct = ownerAccount(); const [period, setPeriod] = useState("week");
+  const acct = ownerAddress() ? { address: ownerAddress()! } : null; const [period, setPeriod] = useState("week");
   const { d, err } = useLoad(async () => acct ? api(`/api/owner/${acct.address}/report?period=${period}`) : null, [period]);
   if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/app">Open the app</a></p></div>;
   return <div className="card"><h1>Money in and out</h1>
@@ -227,7 +237,7 @@ function ShopControls({ o, reload }: { o: any; reload: () => void }) {
     <Field label="Limit per customer (cNGN)" value={f.per} set={(v) => setF({ ...f, per: v })} type="number" />
     <button className="secondary" disabled={p.busy} onClick={() => p.run(async () => { const r = await api("/api/credit-policy", await ownerSigned("credit-policy", { staff: asAddr(f.staff, "Staff"), totalCap: parse6(f.total).toString(), perCustomerCap: parse6(f.per).toString() })); reload(); return r; })}>Save credit limits</button>
     <Err m={p.err} />
-    <p className="mut">Staff page: <code>{location.origin}/#/staff/{o.wallet ?? ownerAccount()?.address}</code></p>
+    <p className="mut">Staff page: <code>{location.origin}/#/staff/{o.wallet ?? ownerAddress()}</code></p>
     {!!pendingCredits.length && <h2>Credit sales waiting for you</h2>}
     {pendingCredits.map((c: any) => <div key={c.id} className="row"><span>{fmt(c.amount)} {c.symbol} to {c.customer} ({c.reason})</span><span>
       <button style={{ width: "auto", padding: "6px 10px", marginTop: 0 }} onClick={() => x.run(async () => { const r = await api(`/api/credits/${c.id}/decide`, await ownerSigned("decide-credit", { approve: true })); reload(); return r; })}>Approve</button>{" "}
@@ -242,7 +252,7 @@ function ShopControls({ o, reload }: { o: any; reload: () => void }) {
 }
 
 function ShopPage() {
-  const acct = ownerAccount();
+  const acct = ownerAddress() ? { address: ownerAddress()! } : null;
   const { d, err, reload } = useLoad(async () => acct ? api(`/api/owner/${acct.address}`) : null, []);
   if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/app">Open the app</a></p></div>;
   return <>{d && <ShopControls o={d} reload={reload} />}<Err m={err} /></>;
@@ -267,7 +277,7 @@ function StaffPage({ owner }: { owner: string }) {
 
 
 function StockPage({ owner }: { owner: string }) {
-  const isOwner = ownerAccount()?.address.toLowerCase() === owner?.toLowerCase();
+  const isOwner = ownerAddress()?.toLowerCase() === owner?.toLowerCase();
   const sign = (action: string, body: unknown) => isOwner ? ownerSigned(action, body) : phoneSigned(action, body);
   const [period, setPeriod] = useState("week");
   const { d, err, reload } = useLoad(() => api(`/api/owner/${owner}/stock?period=${period}`), [owner, period]);
@@ -337,7 +347,7 @@ function ConvertSurplus({ surplus, done }: { surplus: bigint; done: () => void }
 }
 
 function ReservesPage() {
-  const acct = ownerAccount();
+  const acct = ownerAddress() ? { address: ownerAddress()! } : null;
   const { d, err, reload } = useLoad(async () => acct ? Promise.all([api(`/api/owner/${acct.address}/allocation`), api(`/api/owner/${acct.address}`)]) : null, []);
   const [rows, setRows] = useState<{ name: string; amount: string; mandateId: string }[] | null>(null);
   const a = useAction<any>();
@@ -475,7 +485,7 @@ const Ico = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" aria-hidden="true
 const EVBAD = new Set(["Blocked", "KeyRevoked", "StockCountDiffers", "PaymentMissed", "Failed"]);
 
 function useOwnerData() {
-  const acct = ownerAccount();
+  const acct = ownerAddress() ? { address: ownerAddress()! } : null;
   const r = useLoad(async () => {
     if (!acct) return null;
     const c = await config();
@@ -640,10 +650,10 @@ function GuardianTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
 
 function SettingsTab({ onRemoved }: { onRemoved: () => void }) {
   return <><h1>Settings</h1>
-    <div className="card"><div className="mut">Owner wallet</div><code>{ownerAccount()?.address}</code></div>
+    <div className="card"><div className="mut">Owner wallet{ownerPasskey() ? " (passkey)" : " (backup key)"}</div><code>{ownerAddress()}</code></div>
     <a className="tile" href="https://github.com/Stella112/tendr/blob/main/docs/TESTER_GUIDE.md" target="_blank"><span className="ic">📘</span><span className="grow"><b>Guide</b></span><span className="chev">›</span></a>
     <a className="tile" href={REPORT} target="_blank"><span className="ic">🐞</span><span className="grow"><b>Report a problem</b></span><span className="chev">›</span></a>
-    <button className="secondary" onClick={() => { if (confirm("Remove the owner key from this browser? Make sure you have the backup.")) { forgetOwnerKey(); onRemoved(); } }}>Remove key from this browser</button></>;
+    <button className="secondary" onClick={() => { if (confirm(ownerPasskey() ? "Sign out of the owner wallet on this browser? You can sign back in with your passkey." : "Remove the owner key from this browser? Make sure you have the backup.")) { forgetOwnerKey(); onRemoved(); } }}>Remove key from this browser</button></>;
 }
 
 const OWNER_PAGES = new Set(["new", "a", "report", "shop", "stock", "reserves", "fund", "mandate", "project"]);
@@ -651,7 +661,7 @@ function App() {
   const r = useRoute();
   const [p0, p1] = r;
   const [mode, setMode] = useMode();
-  const [has, setHas] = useState(!!ownerKey());
+  const [has, setHas] = useState(hasOwner());
   const data = useOwnerData();
   if (!p0) return <Landing />;
   if (p0 === "app" || OWNER_PAGES.has(p0)) {

@@ -9,6 +9,7 @@
   "dependencies": {
     "@altananetwork/sdk": "1.2.0",
     "@celo/attribution-tags": "0.7.0",
+    "ox": "0.14.67",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "viem": "2.58.8"

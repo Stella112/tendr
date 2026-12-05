@@ -12,7 +12,8 @@ import { publicKeyToAddress } from "viem/accounts";
 import { erc20Abi, getAddress, isAddress, keccak256, toHex, type Address, type Hex } from "viem";
 import { publicClient, TOKENS } from "@tendr/chain";
 import { openDb, type Db } from "./db";
-import { checkAuth, HttpError } from "./auth";
+import { checkAuth, HttpError, type PasskeyAuth } from "./auth";
+import { getKeys } from "@altananetwork/sdk";
 import { alert, celoscan } from "./notify";
 import { loadEngine, saveRequest, saveStage } from "./store";
 import { Agent, C1_ABI } from "./agent";
@@ -28,7 +29,7 @@ const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN
 const lc = (a: string) => a.toLowerCase();
 const addr = (v: unknown, name: string): Address => { if (typeof v !== "string" || !isAddress(v)) throw new HttpError(400, `${name} is not a valid address`); return getAddress(v); };
 
-export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null }) {
+export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; passkey?: PasskeyAuth }) {
   const db = opts.db ?? openDb(process.env.DATABASE_PATH ?? "./data/tendr.sqlite");
   const pc = opts.pc ?? publicClient();
   const agent = opts.agent ?? new Agent(opts.master, opts.code, opts.c1, db);
@@ -43,9 +44,14 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     reply.status(status).send({ error: status === 500 ? "something went wrong on our side; try again" : err.message });
   });
 
+  const base = process.env.PUBLIC_BASE_URL ? new URL(process.env.PUBLIC_BASE_URL) : null;
+  const passkey: PasskeyAuth | undefined = opts.passkey ?? (base ? {
+    rpId: base.hostname, origin: [base.origin],
+    keys: async (w) => (await getKeys(pc as any, w).catch(() => ({ keys: [] }))).keys,
+  } : undefined);
   const auth = async (action: string, req: any) => {
-    const { signer, signature, ts, body } = req.body ?? {};
-    await checkAuth(db, { action, body, ts, signer: addr(signer, "signer"), signature });
+    const { signer, signature, ts, body, passkey: proof } = req.body ?? {};
+    await checkAuth(db, { action, body, ts, signer: addr(signer, "signer"), signature, passkey: proof }, undefined, passkey);
     return { signer: lc(signer), body: body ?? {} };
   };
 

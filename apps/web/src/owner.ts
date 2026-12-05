@@ -1,8 +1,8 @@
 // Owner actions through the Altana SDK, signed in this browser with the owner's admin key (never sent anywhere).
-import { createClient, CELO, NATIVE_TOKEN, signerFromPrivateKey, serializeSession } from "@altananetwork/sdk";
+import { createClient, CELO, NATIVE_TOKEN, signerFromPrivateKey, signerFromPasskey, serializeSession } from "@altananetwork/sdk";
 import { encodeFunctionData, erc20Abi, decodeEventLog, type Address, type Hex } from "viem";
 import { randomBytesHex } from "./rand";
-import { api, config, ownerKey, ownerAccount, ownerSigned, pc } from "./lib";
+import { api, config, ownerKey, ownerAccount, ownerPasskey, ownerSigned, pc, setOwnerPasskey, type PasskeyOwner } from "./lib";
 
 export const C1_ABI = [
   { type: "function", name: "createProject", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "contractor", type: "address" }, { name: "verifier", type: "address" }, { name: "amounts", type: "uint256[]" }, { name: "expiry", type: "uint64" }], outputs: [{ type: "uint256" }] },
@@ -12,13 +12,32 @@ export const C1_ABI = [
   { type: "event", name: "MandateCreated", inputs: [{ name: "id", type: "uint256", indexed: true }, { name: "wallet", type: "address", indexed: true }, { name: "token", type: "address", indexed: false }, { name: "perPaymentCap", type: "uint128", indexed: false }, { name: "periodCap", type: "uint128", indexed: false }, { name: "periodLength", type: "uint64", indexed: false }, { name: "expiry", type: "uint64", indexed: false }] },
 ] as const;
 
+const newClient = (code: string) => createClient({ chains: [CELO], appCode: code, agentIdentity: false });
 async function ctx() {
+  const c = await config(); const client = newClient(c.code);
+  const p = ownerPasskey();
+  if (p) return { client, signer: signerFromPasskey(p.credential), wallet: { address: p.address }, c };
   const k = ownerKey(); if (!k) throw new Error("set up your owner wallet first");
-  const c = await config();
-  const client = createClient({ chains: [CELO], appCode: c.code, agentIdentity: false });
   const signer = signerFromPrivateKey(k);
   const wallet = await client.createWallet({ signer });
   return { client, signer, wallet, c };
+}
+
+/** New owner wallet whose only admin is a passkey on this phone (Face ID, fingerprint or PIN). No key to write down. */
+export async function createPasskeyOwner() {
+  const c = await config();
+  const w = await newClient(c.code).createPasskeyWallet({ name: "tendr", rpId: location.hostname });
+  if (w.signer.credential.kind !== "webauthn") throw new Error("unexpected passkey type");
+  const p: PasskeyOwner = { address: w.address, credential: { kind: "webauthn", id: w.signer.credential.id, publicKey: w.signer.credential.publicKey, rpId: location.hostname } };
+  setOwnerPasskey(p); return p;
+}
+/** Sign back in on a new phone or browser: the phone shows its saved tendr passkeys, the wallet is read from the chain. */
+export async function recoverPasskeyOwner() {
+  const c = await config();
+  const w = await newClient(c.code).recoverFromPasskey({ rpId: location.hostname });
+  if (w.signer.credential.kind !== "webauthn") throw new Error("unexpected passkey type");
+  const p: PasskeyOwner = { address: w.address, credential: { kind: "webauthn", id: w.signer.credential.id, publicKey: w.signer.credential.publicKey, rpId: location.hostname } };
+  setOwnerPasskey(p); return p;
 }
 async function exec(calls: { to: Address; data: Hex }[]) {
   const { client, signer, wallet } = await ctx();
@@ -90,7 +109,8 @@ export const quoteUsdtToCngn = (sellAmount: bigint) => quoteSwap("USDT", "cNGN",
 /** Surplus conversion (D42): cNGN back to USDT, same keyless flow, same checks. */
 export const quoteCngnToUsdt = (sellAmount: bigint) => quoteSwap("cNGN", "USDT", sellAmount);
 async function quoteSwap(sell: "USDT" | "cNGN", buy: "USDT" | "cNGN", sellAmount: bigint) {
-  const { wallet, c } = await ctx(); const acct = ownerAccount()!;
+  const { wallet, c } = await ctx(); const acct = ownerAccount();
+  if (!acct) throw new Error("Converting with Textile FX needs a backup-key owner wallet for now. A passkey wallet can't yet make the signature Textile asks for (unverified, see VERIFIED V16).");
   const nonce = randomBytesHex(32); const issuedAt = Date.now();
   const signature = await acct.signTypedData({ domain: { name: "Textile Taker Control", version: "1", chainId: 42220 },
     types: { TakerControl: [{ name: "taker", type: "address" }, { name: "chainId", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "issuedAt", type: "uint256" }] },

@@ -2,6 +2,8 @@ import { createPublicClient, createWalletClient, custom, http, encodeFunctionDat
 import { celo } from "viem/chains";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { toDataSuffix } from "@celo/attribution-tags";
+import { WebAuthnP256 } from "ox";
+import { keccak256, toHex } from "viem";
 
 export const pc = createPublicClient({ chain: celo, transport: http("https://forno.celo.org") });
 export type Config = { c1: Address; code: string; tokens: { USDT: Address; cNGN: Address } };
@@ -21,12 +23,27 @@ const OWNER = "tendr.ownerKey";
 export const ownerKey = () => localStorage.getItem(OWNER) as Hex | null;
 export function setOwnerKey(k: Hex) { privateKeyToAccount(k); localStorage.setItem(OWNER, k); }
 export function newOwnerKey() { const k = generatePrivateKey(); setOwnerKey(k); return k; }
-export function forgetOwnerKey() { localStorage.removeItem(OWNER); }
+export function forgetOwnerKey() { localStorage.removeItem(OWNER); localStorage.removeItem(OWNER_PK); }
 export const ownerAccount = () => { const k = ownerKey(); return k ? privateKeyToAccount(k) : null; };
+
+// ---- Or a passkey owner (D43): the browser stores only the wallet address and the passkey's public id. ----
+// The private key never leaves the phone's secure chip; it is synced by Google Password Manager / iCloud Keychain.
+const OWNER_PK = "tendr.ownerPasskey";
+export type PasskeyOwner = { address: Address; credential: { kind: "webauthn"; id: string; publicKey: Hex; rpId?: string } };
+export const ownerPasskey = (): PasskeyOwner | null => { try { return JSON.parse(localStorage.getItem(OWNER_PK) ?? "null"); } catch { return null; } };
+export function setOwnerPasskey(p: PasskeyOwner) { localStorage.removeItem(OWNER); localStorage.setItem(OWNER_PK, JSON.stringify(p)); }
+export const hasOwner = () => !!ownerKey() || !!ownerPasskey();
+export const ownerAddress = (): Address | null => ownerAccount()?.address ?? ownerPasskey()?.address ?? null;
+export const passkeySupported = () => typeof window !== "undefined" && !!window.PublicKeyCredential;
+
 export async function ownerSigned(action: string, body: unknown) {
-  const a = ownerAccount(); if (!a) throw new Error("set up your owner wallet first");
-  const ts = Math.floor(Date.now() / 1000);
-  return { signer: a.address, ts, body, signature: await a.signMessage({ message: authMessage(action, body, ts) }) };
+  const ts = Math.floor(Date.now() / 1000); const message = authMessage(action, body, ts);
+  const a = ownerAccount();
+  if (a) return { signer: a.address, ts, body, signature: await a.signMessage({ message }) };
+  const p = ownerPasskey(); if (!p) throw new Error("set up your owner wallet first");
+  const r = await WebAuthnP256.sign({ challenge: keccak256(toHex(message)), credentialId: p.credential.id, rpId: p.credential.rpId ?? location.hostname });
+  return { signer: p.address, ts, body, signature: "0x",
+    passkey: { publicKey: p.credential.publicKey, r: toHex(r.signature.r), s: toHex(r.signature.s), authenticatorData: r.metadata.authenticatorData, clientDataJSON: r.metadata.clientDataJSON } };
 }
 
 // ---- Phone wallet (MiniPay or any injected wallet) for payers, operators, contractors, verifiers ----
