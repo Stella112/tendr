@@ -1,10 +1,10 @@
-import { StrictMode, useEffect, useState, type ReactNode } from "react";
+import { StrictMode, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
 import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
 import { Landing } from "./landing";
-import { createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, payRefund, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
+import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, payRefund, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/Stella112/tendr/issues/new";
 
@@ -480,7 +480,7 @@ function useMode(): [Mode, (m: Mode) => void] {
   return [m, (x) => { localStorage.setItem("tendr.mode", x); setM(x); }];
 }
 const ago = (t: number) => { const s = Math.floor(Date.now() / 1000) - t; return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`; };
-const ICONS: Record<string, string> = {"bell": "<path d=\"M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z\"/><path d=\"M10 20.5a2 2 0 0 0 4 0\"/>", "gear": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/>", "home": "<path d=\"M4 11 12 4l8 7v9h-5v-6H9v6H4z\"/>", "book": "<path d=\"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z\"/><path d=\"M5 17a3 3 0 0 1 3-3h11\"/>", "wallet": "<rect x=\"3.5\" y=\"6\" width=\"17\" height=\"13\" rx=\"2\"/><path d=\"M16 12.5h4.5\"/><path d=\"M6 6l9-3 1 3\"/>", "guardian": "<path d=\"M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z\"/><path d=\"m9 12 2 2 4-4\"/>"};
+const ICONS: Record<string, string> = {"mic": "<rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21\"/>", "send": "<path d=\"M4 12 20 4l-6 16-3-7z\"/>", "bell": "<path d=\"M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z\"/><path d=\"M10 20.5a2 2 0 0 0 4 0\"/>", "gear": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/>", "home": "<path d=\"M4 11 12 4l8 7v9h-5v-6H9v6H4z\"/>", "book": "<path d=\"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z\"/><path d=\"M5 17a3 3 0 0 1 3-3h11\"/>", "wallet": "<rect x=\"3.5\" y=\"6\" width=\"17\" height=\"13\" rx=\"2\"/><path d=\"M16 12.5h4.5\"/><path d=\"M6 6l9-3 1 3\"/>", "guardian": "<path d=\"M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z\"/><path d=\"m9 12 2 2 4-4\"/>"};
 const Ico = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[n] }} />;
 const EVBAD = new Set(["Blocked", "KeyRevoked", "StockCountDiffers", "PaymentMissed", "Failed"]);
 
@@ -556,8 +556,8 @@ function HomeTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerD
     <div className="hero"><div className="lbl">{mode === "diaspora" ? "Money for projects at home" : mode === "hire" ? "Money from your assets" : "Shop money"}</div>
       <div className="num">₦{d ? fmt(d.cngn) : "…"}</div>
       <div className="sub"><span>${d ? fmt(d.usdt) : "…"} USD₮</span>{prot && <span>₦{fmt((BigInt(prot.balance ?? 0) - BigInt(prot.surplus ?? 0)).toString())} protected</span>}</div></div>
-    <div className="primary"><a className="btn" href={PRIMARY[mode].href}>{PRIMARY[mode].t}</a><button className="secondary" style={{ width: 64, flex: "none" }} onClick={() => setSheet(true)} aria-label="More actions">More</button></div>
-    <div className="qa">{QUICK[mode].map((q) => <a key={q.t} href={q.href(w)}><span>{q.ic}</span>{q.t}</a>)}</div>
+    <GuardianChat o={d?.o} onDone={data.reload} />
+    <div className="qa">{QUICK[mode].map((q) => <a key={q.t} href={q.href(w)}><span>{q.ic}</span>{q.t}</a>)}<a href="#" onClick={(e) => { e.preventDefault(); setSheet(true); }}><span /> More</a></div>
     {!!att.length && <><div className="sec-h"><h2>Needs attention</h2></div>{att.map((a) => <a key={a.t} href={a.href} style={{ textDecoration: "none", color: "inherit" }}><div className={`att ${a.kind ?? ""}`}><span className="ic">{a.ic}</span><div><b>{a.t}</b><div className="mut">{a.s}</div></div></div></a>)}</>}
     <div className="sec-h"><h2>{mode === "diaspora" ? "Projects" : mode === "hire" ? "Assets" : "Shop"}</h2><a href="#/app/book">Book ›</a></div>
     {items.length ? items.map((x: any) => <a key={x.href} className="tile" href={x.href}><span className="ic">{x.ic}</span><span className="grow"><b>{x.t}</b><span className="mut">{x.s}</span></span><span className="chev">›</span></a>)
@@ -629,39 +629,65 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
   </>;
 }
 
-type Said = { who: "you" | "guardian"; text: string; confirm?: string };
-const EXAMPLES = ["pay Mama Bisi Stores 2,000 for invoice 12", "sold 3 bags of rice for 13,500", "received 10 bags of rice from Ade at 4,000 each", "how many rice left", "how much went out this week"];
-function GuardianChat({ onDone }: { onDone: () => void }) {
+type Said = { who: "you" | "guardian"; text: string; confirm?: { text: string; onchain?: any } };
+function examples(o: any): string[] {
+  const payee = o?.mandates?.flatMap((m: any) => m.payees ?? [])[0]?.label;
+  const ex = o?.mandates?.length
+    ? [payee ? `pay ${payee} 2,000 for invoice 12` : "add supplier Ade Foods 0x…", "add item rice, bags, sell at 4,500, restock at 5", "sold 3 bags of rice for 13,500", "how much went out this week"]
+    : ["set up shop: staff 0x…, supplier Mama Bisi 0x…, 5,000 per payment, 20,000 a week", "add item rice, bags, sell at 4,500, restock at 5", "how much came in this week"];
+  return ex;
+}
+function GuardianChat({ o, onDone }: { o: any; onDone: () => void }) {
   const [text, setText] = useState(""); const [log, setLog] = useState<Said[]>([]); const [listening, setListening] = useState(false); const a = useAction<any>();
   const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-  const add = (x: Said) => setLog((l) => [...l, x].slice(-12));
+  const add = (x: Said) => setLog((l) => [...l, x].slice(-20));
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [log.length, a.busy]);
   const send = (t: string) => { if (!t.trim()) return; add({ who: "you", text: t }); setText("");
-    a.run(async () => { const r = await api("/api/guardian", await ownerSigned("guardian", { text: t })); add({ who: "guardian", text: r.reply, confirm: r.needsConfirm ? t : undefined }); return r; }); };
-  const confirm = (t: string, i: number) => {
-    setLog((l) => l.map((x, j) => (j === i ? { ...x, confirm: undefined } : x)));
-    a.run(async () => { const r = await api("/api/guardian", await ownerSigned("guardian", { text: t, confirm: true, nonce: crypto.randomUUID() })); add({ who: "guardian", text: r.reply }); onDone(); return r; });
+    a.run(async () => { const r = await api("/api/guardian", await ownerSigned("guardian", { text: t }));
+      add({ who: "guardian", text: r.reply, confirm: r.needsConfirm ? { text: r.understood ?? t, onchain: r.onchain ? r.action : undefined } : undefined }); return r; }); };
+  const clear = (i: number) => setLog((l) => l.map((x, j) => (j === i ? { ...x, confirm: undefined } : x)));
+  const confirm = (c: NonNullable<Said["confirm"]>, i: number) => { clear(i);
+    a.run(async () => {
+      if (c.onchain?.kind === "setup") {
+        const x = c.onchain; add({ who: "guardian", text: "Confirm in your wallet. This sends one transaction." });
+        const r = await createMandate({ mode: x.mode, label: x.label, operator: x.operator, payees: x.payees, perPayment: BigInt(x.perPayment), periodCap: BigInt(x.periodCap), period: x.period,
+          threshold: BigInt(x.perPayment), days: 30, budget: BigInt(x.periodCap) * 5n, requireInvoice: true });
+        add({ who: "guardian", text: `Done. "${x.label}" is set up. Share this link with ${short(x.operator)} so they can request payments: ${location.origin}/#/op/${r.id}\nTransaction: ${scan(r.tx)}` });
+      } else if (c.onchain?.kind === "addPayee") {
+        const x = c.onchain; add({ who: "guardian", text: "Confirm in your wallet. This sends one transaction." });
+        const tx = await addPayeeOnchain({ mandateId: x.mandateId, c1Id: x.c1Id, address: x.address, label: x.label });
+        add({ who: "guardian", text: `Done. ${x.label} is approved on "${x.mandateLabel}".\nTransaction: ${scan(tx)}` });
+      } else {
+        const r = await api("/api/guardian", await ownerSigned("guardian", { text: c.text, confirm: true, nonce: crypto.randomUUID() })); add({ who: "guardian", text: r.reply });
+      }
+      onDone(); return true;
+    });
   };
-  const cancel = (i: number) => { setLog((l) => l.map((x, j) => (j === i ? { ...x, confirm: undefined } : x))); add({ who: "guardian", text: "Cancelled. Nothing was done." }); };
+  const cancel = (i: number) => { clear(i); add({ who: "guardian", text: "Cancelled. Nothing was done." }); };
   const listen = () => {
     const rec = new SR(); rec.lang = "en-NG"; rec.interimResults = false; rec.maxAlternatives = 1;
     rec.onresult = (e: any) => send(e.results[0][0].transcript);
     rec.onerror = (e: any) => a.run(async () => { throw new Error(e.error === "not-allowed" ? "Microphone permission was refused. Type it instead." : `Could not hear that (${e.error}). Type it instead.`); });
     rec.onend = () => setListening(false); setListening(true); rec.start();
   };
-  return <div className="card chat">
-    <h2 style={{ marginTop: 0 }}>Tell Guardian</h2>
-    {!log.length && <div className="chips">{EXAMPLES.map((x) => <button key={x} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>}
-    <div className="log">{log.map((x, i) => <div key={i} className={`msg ${x.who}`}><span style={{ whiteSpace: "pre-line" }}>{x.text}</span>
+  return <section className="chat">
+    <div className="msg guardian">Hi. Tell me what to do: set up a shop or repair wallet, approve a supplier, pay someone, record a sale or stock, or ask how money and stock are doing. I show you every payment or change before it happens.</div>
+    {!log.length && <div className="chips">{examples(o).map((x) => <button key={x} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>}
+    {log.map((x, i) => <div key={i} className={`msg ${x.who}`}><Linkified text={x.text} />
       {x.confirm && <div className="row2"><button disabled={a.busy} onClick={() => confirm(x.confirm!, i)}>Do it</button><button className="secondary" disabled={a.busy} onClick={() => cancel(i)}>Cancel</button></div>}</div>)}
-      {a.busy && <div className="msg guardian mut">Checking…</div>}</div>
+    {a.busy && <div className="msg guardian mut">Working…</div>}
+    {a.err && <div className="msg guardian bad">{a.err} <a href={REPORT} target="_blank" rel="noreferrer">Report a problem</a></div>}
+    <div ref={end} />
     <form className="ask" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Pay, record a sale, ask about stock or money" aria-label="Instruction for Guardian" />
-      {SR && <button type="button" className="secondary" disabled={listening || a.busy} onClick={listen}>{listening ? "…" : "Speak"}</button>}
-      <button type="submit" disabled={a.busy || !text.trim()}>Send</button>
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Tell Guardian…" aria-label="Instruction for Guardian" />
+      {SR && <button type="button" className="secondary" disabled={listening || a.busy} onClick={listen} aria-label="Speak">{listening ? "…" : <Ico n="mic" />}</button>}
+      <button type="submit" disabled={a.busy || !text.trim()} aria-label="Send"><Ico n="send" /></button>
     </form>
-    <Err m={a.err} />
-    <p className="mut">Guardian reads your words with fixed rules, not AI. Payments and record changes are shown to you first and need your OK. Your caps and approval rules still apply.</p>
-  </div>;
+  </section>;
+}
+function Linkified({ text }: { text: string }) {
+  return <span style={{ whiteSpace: "pre-line" }}>{text.split(/(https?:\/\/\S+)/).map((p, i) => /^https?:/.test(p) ? <a key={i} href={p} target="_blank" rel="noreferrer">{p.includes("celoscan") ? "View on Celoscan" : p}</a> : p)}</span>;
 }
 
 function GuardianTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
@@ -669,7 +695,7 @@ function GuardianTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
   const pend = o?.requests.filter((r: any) => r.state === "PendingApproval") ?? [];
   return <><h1>Guardian</h1>
     <p className="mut">Guardian is tendr's agent. It works for you around the clock, inside the rules you set. No AI decides where money goes; fixed rules and the blockchain do.</p>
-    <GuardianChat onDone={reload} />
+
     {!!pend.length && <div className="card"><h2 style={{ marginTop: 0 }}>Waiting for you</h2>{pend.map((r: any) => <Approve key={r.request_id} r={r} done={reload} />)}</div>}
     <AgentKey data={data} />
     <div className="card"><h2 style={{ marginTop: 0 }}>What Guardian does on its own</h2>

@@ -9,7 +9,7 @@ const owner = privateKeyToAccount(generatePrivateKey());
 const operator = privateKeyToAccount(generatePrivateKey());
 const garage = "0x207E55dD33425f49EDcF15BF39f9336dc59dD446";
 
-function setup(payOk = true, reader: any = null) {
+function setup(payOk = true, reader: any = null, understander: any = null) {
   const db = openDb(":memory:");
   const calls: string[] = [];
   const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001", sessionPublicKey: () => "0x04",
@@ -17,7 +17,7 @@ function setup(payOk = true, reader: any = null) {
     release: async () => ({ ok: true, txHash: `0x${"cd".repeat(32)}` }) };
   const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "balanceOf" ? 250_000_000n : functionName === "mandates"
     ? [owner.address, "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f", 150_000_000n, 250_000_000n, 604800n, 9_999_999_999n, 0n, 0n, false, false] : true };
-  const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent, reader });
+  const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent, reader, understander });
   db.prepare("INSERT INTO sessions (wallet, key_address, serialized, expiry) VALUES (?,?,?,?)").run(owner.address.toLowerCase(), "0x01", "{}", 9_999_999_999);
   return { ...s, calls };
 }
@@ -186,7 +186,7 @@ describe("api", () => {
     expect(d).toMatchObject({ payee: garage.toLowerCase(), amount: "1250500000", invoiceNumber: "INV-77", notes: [] });
     expect(calls).toBe(1);
     const off = setup();
-    expect((await off.app.inject({ method: "GET", url: "/api/features" })).json()).toEqual({ invoicePhoto: false });
+    expect((await off.app.inject({ method: "GET", url: "/api/features" })).json()).toEqual({ invoicePhoto: false, freeWording: false });
   });
   it("stock: owner adds an item, staff record stock and sales, restock and count alerts fire, sales compared with takings", async () => {
     const { app, db } = setup();
@@ -254,5 +254,28 @@ describe("api", () => {
     expect((await say(owner, "sold 2 bags of rice for 120", { confirm: true })).reply).toMatch(/Rice: 8 in stock/);
     expect((await say(owner, "how many rice left")).reply).toBe("Rice: 8 bags");
     expect((await say(owner, "how much went out this week")).reply).toMatch(/out 100/);
+  });
+  it("guardian free wording: the model's reading becomes a plain sentence the rules check, shown before anything happens", async () => {
+    const understander = async () => ({ intent: "pay", payee: "Mama Bisi Stores", amount: "100", invoice: null, item: null, qty: null, unit_price: null, total_price: null, unit: null, restock_at: null,
+      supplier: null, period: null, mode: null, operator: null, payees: [], per_payment: null, period_cap: null, name: null, address: null, wallet_name: null });
+    const { app, calls } = setup(true, null, understander);
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "shop", label: "Shop suppliers", approvalThreshold: "120000000", payees: [{ address: garage, label: "Mama Bisi Stores" }] }) });
+    const r = (await app.inject({ method: "POST", url: "/api/guardian", payload: await sg(owner, "guardian", { text: "abeg settle mama bisi one hundred" }) })).json();
+    expect(r).toMatchObject({ kind: "pay", needsConfirm: true, understood: "pay Mama Bisi Stores 100" });
+    expect(r.reply).toMatch(/^I read that as/);
+    expect(calls).toEqual([]);
+    expect((await app.inject({ method: "GET", url: "/api/features" })).json()).toMatchObject({ freeWording: true });
+  });
+  it("guardian setup: onchain steps go back to the owner's wallet; payees are recorded only if C1 approved them", async () => {
+    const { app, db } = setup();
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    const A = operator.address, B = "0x" + "b".repeat(40);
+    const r = (await app.inject({ method: "POST", url: "/api/guardian", payload: await sg(owner, "guardian", { text: `set up shop: staff ${A}, supplier Mama Bisi ${B}, 5,000 per payment, 20,000 a week`, confirm: true }) })).json();
+    expect(r).toMatchObject({ kind: "setup", onchain: true, action: { operator: A, payees: [{ address: B, label: "Mama Bisi" }] } });
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: A, mode: "shop", label: "Shop suppliers", payees: [] }) });
+    expect((await app.inject({ method: "POST", url: "/api/mandates/m_1/payees", payload: await sg(owner, "add-payee", { address: B, label: "Ade" }) })).json()).toEqual({ ok: true });
+    expect((await app.inject({ method: "POST", url: "/api/mandates/m_1/payees", payload: await sg(operator, "add-payee", { address: B, label: "Ade" }) })).statusCode).toBe(404);
+    expect((db.prepare("SELECT label FROM payees WHERE mandate_id = 'm_1'").all() as any[]).map((x) => x.label)).toEqual(["Ade"]);
   });
 });

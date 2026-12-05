@@ -7,6 +7,7 @@ import { api, config, ownerKey, ownerAccount, ownerPasskey, ownerSigned, pc, set
 export const C1_ABI = [
   { type: "function", name: "createProject", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "contractor", type: "address" }, { name: "verifier", type: "address" }, { name: "amounts", type: "uint256[]" }, { name: "expiry", type: "uint64" }], outputs: [{ type: "uint256" }] },
   { type: "function", name: "createMandate", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "perPaymentCap", type: "uint128" }, { name: "periodCap", type: "uint128" }, { name: "periodLength", type: "uint64" }, { name: "expiry", type: "uint64" }, { name: "payees", type: "address[]" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "addPayee", stateMutability: "nonpayable", inputs: [{ name: "id", type: "uint256" }, { name: "payee", type: "address" }], outputs: [] },
   { type: "function", name: "revokeProject", stateMutability: "nonpayable", inputs: [{ name: "id", type: "uint256" }], outputs: [] },
   { type: "event", name: "ProjectCreated", inputs: [{ name: "id", type: "uint256", indexed: true }, { name: "wallet", type: "address", indexed: true }, { name: "token", type: "address", indexed: false }, { name: "contractor", type: "address", indexed: false }, { name: "verifier", type: "address", indexed: false }, { name: "amounts", type: "uint256[]", indexed: false }, { name: "expiry", type: "uint64", indexed: false }] },
   { type: "event", name: "MandateCreated", inputs: [{ name: "id", type: "uint256", indexed: true }, { name: "wallet", type: "address", indexed: true }, { name: "token", type: "address", indexed: false }, { name: "perPaymentCap", type: "uint128", indexed: false }, { name: "periodCap", type: "uint128", indexed: false }, { name: "periodLength", type: "uint64", indexed: false }, { name: "expiry", type: "uint64", indexed: false }] },
@@ -134,5 +135,13 @@ export async function executeSwap(q: Awaited<ReturnType<typeof quoteUsdtToCngn>>
 export async function payRefund(f: { id: string; payer: Address; amount: string; token: Address }) {
   const tx = await exec([{ to: f.token, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [f.payer, BigInt(f.amount)] }) }]);
   await api(`/api/refunds/${f.id}/paid`, await ownerSigned("refund-paid", { txHash: tx }));
+  return tx;
+}
+
+/** Guardian "add supplier …": approve one more payee on an existing mandate, onchain from the owner's wallet, then record it. */
+export async function addPayeeOnchain(p: { mandateId: string; c1Id: string; address: Address; label: string }) {
+  const c = await config();
+  const tx = await exec([{ to: c.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "addPayee", args: [BigInt(p.c1Id), p.address] }) }]);
+  await api(`/api/mandates/${p.mandateId}/payees`, await ownerSigned("add-payee", { address: p.address, label: p.label }));
   return tx;
 }

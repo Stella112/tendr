@@ -1,4 +1,5 @@
 import { parseCommand } from "./commands";
+import { claudeUnderstander, toSentence, type Understander } from "./understand";
 import { createHash } from "node:crypto";
 import { onHand, reconcile, supplierPrices, type Move } from "./inventory";
 import { buildDraft, claudeReader, draftFromText, MEDIA, type Reader } from "./drafts";
@@ -30,7 +31,7 @@ const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN
 const lc = (a: string) => a.toLowerCase();
 const addr = (v: unknown, name: string): Address => { if (typeof v !== "string" || !isAddress(v)) throw new HttpError(400, `${name} is not a valid address`); return getAddress(v); };
 
-export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; passkey?: PasskeyAuth }) {
+export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; understander?: Understander | null; passkey?: PasskeyAuth }) {
   const db = opts.db ?? openDb(process.env.DATABASE_PATH ?? "./data/tendr.sqlite");
   const pc = opts.pc ?? publicClient();
   const agent = opts.agent ?? new Agent(opts.master, opts.code, opts.c1, db);
@@ -150,7 +151,20 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
 
   // ---- Invoice photo -> draft (model reads only; operator reviews and submits; engine decides) ----
   const reader = opts.reader !== undefined ? opts.reader : process.env.ANTHROPIC_API_KEY ? claudeReader(process.env.ANTHROPIC_API_KEY) : null;
-  app.get("/api/features", async () => ({ invoicePhoto: !!reader }));
+  const understander = opts.understander !== undefined ? opts.understander : process.env.ANTHROPIC_API_KEY ? claudeUnderstander(process.env.ANTHROPIC_API_KEY) : null;
+  app.get("/api/features", async () => ({ invoicePhoto: !!reader, freeWording: !!understander }));
+  // A payee the owner approved onchain later (C1 addPayee from their wallet); recorded only if C1 says so.
+  app.post("/api/mandates/:id/payees", async (req: any) => {
+    const { signer, body } = await auth("add-payee", req);
+    const m = db.prepare("SELECT id, owner, c1_id FROM mandates WHERE id = ?").get(String(req.params.id)) as any;
+    if (!m || m.owner !== signer) throw new HttpError(404, "mandate not found");
+    const a = addr(body.address, "payee");
+    if (!(await pc.readContract({ address: opts.c1, abi: C1_ABI, functionName: "isPayee", args: [BigInt(m.c1_id), a] }))) throw new HttpError(400, "this payee is not approved onchain yet");
+    const label = String(body.label ?? "").trim().slice(0, 40); if (!label) throw new HttpError(400, "give the payee a name");
+    db.prepare("INSERT OR REPLACE INTO payees (mandate_id, address, label) VALUES (?,?,?)").run(m.id, lc(a), label);
+    return { ok: true };
+  });
+
   app.post("/api/mandates/:id/draft-from-photo", { bodyLimit: 6 * 1024 * 1024, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req: any) => {
     if (!reader) throw new HttpError(503, "reading invoice photos is not switched on for this tendr server");
     const { signer, body } = await auth("draft-from-photo", req);
@@ -441,30 +455,46 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const payees = (db.prepare("SELECT y.mandate_id, y.address, y.label, m.label AS ml FROM payees y JOIN mandates m ON m.id = y.mandate_id WHERE m.owner = ?").all(signer) as any[])
       .map((r) => ({ mandateId: r.mandate_id, mandateLabel: r.ml, address: r.address, label: r.label }));
     const items = (db.prepare("SELECT id, name, unit, sell_price FROM items WHERE owner = ?").all(signer) as any[]).map((r) => ({ id: r.id, name: r.name, unit: r.unit, sellPrice: r.sell_price }));
-    const c = parseCommand(text, { payees, items });
-    if (c.kind === "unclear") return { kind: c.kind, reply: c.reason };
+    const mandates = (db.prepare("SELECT id, label, mode, c1_id FROM mandates WHERE owner = ?").all(signer) as any[]);
+    let c = parseCommand(text, { payees, items, mandates }); let understood: string | null = null;
+    if (c.kind === "unclear" && understander && text.trim()) {
+      // Free wording (D45): the model may only propose a plain sentence; the fixed rules then read it as usual.
+      const i = await understander(text, { payees: payees.map((x) => x.label), items: items.map((x) => x.name), wallets: mandates.map((m) => m.label) }).catch(() => null);
+      const sentence = i ? toSentence(i, text) : null;
+      if (sentence) { const c2 = parseCommand(sentence, { payees, items, mandates }); if (c2.kind !== "unclear") { c = c2; understood = sentence; } }
+    }
+    const said = (r: any) => (understood && r.reply ? { ...r, understood, reply: `I read that as: "${understood}".\n${r.reply}` } : r);
+    if (c.kind === "unclear") return said({ kind: c.kind, reply: c.reason });
     if (c.kind === "report") {
       const now = Math.floor(Date.now() / 1000);
       const r = summarise(ledgerEntries(db, signer), periodStart(c.period, now), now + 1);
-      return { kind: c.kind, reply: reportText(r, c.period === "day" ? "Today" : c.period === "week" ? "This week" : "This month", sym) };
+      return said({ kind: c.kind, reply: reportText(r, c.period === "day" ? "Today" : c.period === "week" ? "This week" : "This month", sym) });
     }
     if (c.kind === "stock") {
       const moves = movesOf(signer); const list = c.itemId ? items.filter((i) => i.id === c.itemId) : items;
       const rows = (db.prepare("SELECT id, restock_at FROM items WHERE owner = ?").all(signer) as any[]);
       const lines = list.map((i) => { const n = onHand(moves, i.id); const low = n <= (rows.find((r) => r.id === i.id)?.restock_at ?? -1); return `${i.name}: ${n} ${i.unit}${low ? " (low)" : ""}`; });
-      return { kind: c.kind, reply: lines.length ? lines.join("\n") : "No stock items yet. Add them on the Stock page." };
+      return said({ kind: c.kind, reply: lines.length ? lines.join("\n") : "No stock items yet. Add them on the Stock page." });
     }
-    if (!body.confirm) return { kind: c.kind, needsConfirm: true, reply: c.summary };
+    // Onchain setup is signed and sent by the owner's own wallet in the browser (the server never holds the owner key).
+    if (c.kind === "setup") return said({ kind: c.kind, needsConfirm: true, onchain: true, action: c, reply: c.summary });
+    if (c.kind === "addPayee") return said({ kind: c.kind, needsConfirm: true, onchain: true, action: { ...c, c1Id: mandates.find((x) => x.id === c.mandateId)?.c1_id }, reply: c.summary });
+    if (!body.confirm) return said({ kind: c.kind, needsConfirm: true, reply: c.summary });
+    if (c.kind === "addItem") {
+      const id = `it_${randomUUID().slice(0, 8)}`;
+      db.prepare("INSERT INTO items (id, owner, name, unit, restock_at, sell_price) VALUES (?,?,?,?,?,?)").run(id, signer, c.name, c.unit, c.restockAt, c.sellPrice);
+      return said({ kind: c.kind, reply: `Added ${c.name}. Record stock with "received 10 ${c.unit} of ${c.name} from … at … each".` });
+    }
     if (c.kind === "pay") {
       const nonce = String(body.nonce ?? ""); if (!/^[\w-]{8,64}$/.test(nonce)) throw new HttpError(400, "missing nonce");
       const r = await submitRequest(keccak256(toHex(`guardian:${signer}:${nonce}`)), c.mandateId, c.payee as Address, BigInt(c.amount), signer as Address,
         c.invoiceNumber ? { number: c.invoiceNumber, amount: BigInt(c.amount) } : undefined);
       const words: Record<string, string> = { Paid: "Paid.", PendingApproval: "Waiting for approval.", Blocked: "Blocked.", Failed: "Failed." };
-      return { kind: c.kind, result: r, reply: `${words[(r as any).state] ?? (r as any).state}${(r as any).reason ? ` ${(r as any).reason}.` : ""}` };
+      return said({ kind: c.kind, result: r, reply: `${words[(r as any).state] ?? (r as any).state}${(r as any).reason ? ` ${(r as any).reason}.` : ""}` });
     }
     const r = c.kind === "sale" ? await stockMove(signer, { itemId: c.itemId, kind: "sale", qty: c.qty, price: c.unitPrice })
       : await stockMove(signer, { itemId: c.itemId, kind: "in", qty: c.qty, unitCost: c.unitCost, supplier: c.supplier });
-    return { kind: c.kind, result: r, reply: `Recorded. ${c.itemName}: ${r.onHand} in stock.${(r as any).order ? ` Automatic restock order: ${(r as any).order.state}.` : ""}` };
+    return said({ kind: c.kind, result: r, reply: `Recorded. ${c.itemName}: ${r.onHand} in stock.${(r as any).order ? ` Automatic restock order: ${(r as any).order.state}.` : ""}` });
   });
   app.get("/api/owner/:wallet/stock", async (req: any) => {
     const w = lc(addr(req.params.wallet, "wallet")); const period = ["day", "week", "month"].includes(req.query.period) ? req.query.period : "week";

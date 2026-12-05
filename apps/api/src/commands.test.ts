@@ -40,4 +40,22 @@ describe("Guardian commands", () => {
     expect(p("money in today")).toEqual({ kind: "report", period: "day" });
     expect(p("tell me a joke").kind).toBe("unclear");
   });
+  it("sets up a shop by talking", () => {
+    const A = "0x" + "a".repeat(40), B = "0x" + "B".repeat(40), C = "0x" + "c1".repeat(20);
+    const c = p(`set up shop: staff ${A}, supplier Mama Bisi ${B}, Ade Foods ${C}, 5,000 per payment, 20k a week`);
+    expect(c).toMatchObject({ kind: "setup", mode: "shop", operator: A, perPayment: "5000000000", periodCap: "20000000000", period: "week",
+      payees: [{ address: B, label: "Mama Bisi" }, { address: C, label: "Ade Foods" }] });
+    expect(p(`set up repairs for my keke: driver ${A}, garage Iya Oja Motors ${B}, 10,000 per payment, 15,000 a week`)).toMatchObject({ kind: "setup", mode: "vehicle", payees: [{ label: "Iya Oja Motors" }] });
+    expect(p(`set up shop: supplier Mama Bisi ${B}, 5,000 per payment, 20,000 a week`).reason).toMatch(/who will make the payments/);
+    expect(p(`set up shop: staff ${A}, supplier Mama Bisi ${B}, 5,000 per payment`).reason).toMatch(/both limits/);
+  });
+  it("approves a supplier on the right wallet, adds stock items", () => {
+    const B = "0x" + "b".repeat(40);
+    const withM = (t: string, ms: any[]) => parseCommand(t, { ...ctx, mandates: ms }) as any;
+    expect(withM(`add supplier Ade Foods ${B}`, [{ id: "m1", label: "Shop suppliers", mode: "shop" }])).toMatchObject({ kind: "addPayee", mandateId: "m1", label: "Ade Foods", address: B });
+    const two = [{ id: "m1", label: "Shop suppliers", mode: "shop" }, { id: "m2", label: "Repairs", mode: "vehicle" }];
+    expect(withM(`add garage Iya Oja ${B}`, two)).toMatchObject({ kind: "addPayee", mandateId: "m2" });
+    expect(withM(`add supplier Ade ${B}`, [])).toMatchObject({ kind: "unclear" });
+    expect(p("add item rice, bags, sell at 4,500, restock at 5")).toMatchObject({ kind: "addItem", name: "rice", unit: "bags", sellPrice: "4500000000", restockAt: 5 });
+  });
 });
