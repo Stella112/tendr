@@ -235,4 +235,24 @@ describe("api", () => {
     expect((await app.inject({ method: "POST", url: "/api/mandates/m_1/draft-from-text", payload: await sg(operator, "draft-from-text", body) })).json())
       .toMatchObject({ payee: garage.toLowerCase(), amount: "12000000000", invoiceNumber: "88" });
   });
+  it("guardian: reads plain instructions, shows money moves first, runs them through the engine on confirm", async () => {
+    const { app, calls } = setup();
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "shop", label: "Shop suppliers", approvalThreshold: "120000000", payees: [{ address: garage, label: "Mama Bisi Stores" }] }) });
+    await app.inject({ method: "POST", url: "/api/items", payload: await sg(owner, "create-item", { name: "Rice", unit: "bags", restockAt: 0, sellPrice: "60000000" }) });
+    const say = async (a: typeof owner, text: string, extra: any = {}) => (await app.inject({ method: "POST", url: "/api/guardian", payload: await sg(a, "guardian", { text, ...extra }) })).json();
+    const preview = await say(owner, "pay Mama Bisi Stores 100");
+    expect(preview).toMatchObject({ kind: "pay", needsConfirm: true });
+    expect(calls).toEqual([]);
+    expect(await say(owner, "pay Mama Bisi Stores 100", { confirm: true, nonce: "guardian-1" })).toMatchObject({ kind: "pay", reply: "Paid." });
+    expect(calls).toEqual(["pay"]);
+    expect((await say(owner, "pay Mama Bisi Stores 130", { confirm: true, nonce: "guardian-2" })).reply).toMatch(/approval/i);
+    expect((await say(owner, "pay Tunde 100", { confirm: true, nonce: "guardian-3" })).kind).toBe("unclear");
+    expect((await say(operator, "pay Mama Bisi Stores 100", { confirm: true, nonce: "guardian-4" })).kind).toBe("unclear");
+    expect(calls).toEqual(["pay"]);
+    expect((await say(owner, "received 10 bags of rice from Ade at 50 each", { confirm: true })).reply).toMatch(/Rice: 10 in stock/);
+    expect((await say(owner, "sold 2 bags of rice for 120", { confirm: true })).reply).toMatch(/Rice: 8 in stock/);
+    expect((await say(owner, "how many rice left")).reply).toBe("Rice: 8 bags");
+    expect((await say(owner, "how much went out this week")).reply).toMatch(/out 100/);
+  });
 });

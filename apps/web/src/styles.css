@@ -170,3 +170,12 @@ input, select, textarea { border-radius:6px; border-color: var(--line); }
 .ln-limit span { white-space:nowrap; }
 @media (max-width: 1100px) { .ln-limit { grid-template-columns: auto auto; } }
 @media (max-width: 520px) { .ln-map { min-height:470px; } .ln-band p { font-size: clamp(34px,11vw,56px); } }
+.chat .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.chat .chip { width:auto; margin:0; padding:7px 10px; font-size:13px; background:transparent; color: var(--ink); border:1px solid var(--line); border-radius:999px; text-align:left; }
+.chat .log { display:grid; gap:8px; margin-bottom:10px; }
+.chat .msg { max-width:88%; padding:10px 12px; border-radius:6px; font-size:15px; overflow-wrap:anywhere; }
+.chat .msg.you { justify-self:end; background: var(--ink); color:#f2f2ef; }
+.chat .msg.guardian { justify-self:start; background: var(--bg); border:1px solid var(--line); }
+.chat .row2 { display:flex; gap:8px; margin-top:8px; } .chat .row2 button { margin:0; padding:10px; font-size:15px; }
+.chat .ask { display:flex; gap:6px; } .chat .ask input { flex:1; min-width:0; }
+.chat .ask button { width:auto; margin:0; padding:0 14px; font-size:15px; flex:none; }

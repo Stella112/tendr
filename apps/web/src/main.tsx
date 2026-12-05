@@ -629,11 +629,47 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
   </>;
 }
 
+type Said = { who: "you" | "guardian"; text: string; confirm?: string };
+const EXAMPLES = ["pay Mama Bisi Stores 2,000 for invoice 12", "sold 3 bags of rice for 13,500", "received 10 bags of rice from Ade at 4,000 each", "how many rice left", "how much went out this week"];
+function GuardianChat({ onDone }: { onDone: () => void }) {
+  const [text, setText] = useState(""); const [log, setLog] = useState<Said[]>([]); const [listening, setListening] = useState(false); const a = useAction<any>();
+  const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  const add = (x: Said) => setLog((l) => [...l, x].slice(-12));
+  const send = (t: string) => { if (!t.trim()) return; add({ who: "you", text: t }); setText("");
+    a.run(async () => { const r = await api("/api/guardian", await ownerSigned("guardian", { text: t })); add({ who: "guardian", text: r.reply, confirm: r.needsConfirm ? t : undefined }); return r; }); };
+  const confirm = (t: string, i: number) => {
+    setLog((l) => l.map((x, j) => (j === i ? { ...x, confirm: undefined } : x)));
+    a.run(async () => { const r = await api("/api/guardian", await ownerSigned("guardian", { text: t, confirm: true, nonce: crypto.randomUUID() })); add({ who: "guardian", text: r.reply }); onDone(); return r; });
+  };
+  const cancel = (i: number) => { setLog((l) => l.map((x, j) => (j === i ? { ...x, confirm: undefined } : x))); add({ who: "guardian", text: "Cancelled. Nothing was done." }); };
+  const listen = () => {
+    const rec = new SR(); rec.lang = "en-NG"; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = (e: any) => send(e.results[0][0].transcript);
+    rec.onerror = (e: any) => a.run(async () => { throw new Error(e.error === "not-allowed" ? "Microphone permission was refused. Type it instead." : `Could not hear that (${e.error}). Type it instead.`); });
+    rec.onend = () => setListening(false); setListening(true); rec.start();
+  };
+  return <div className="card chat">
+    <h2 style={{ marginTop: 0 }}>Tell Guardian</h2>
+    {!log.length && <div className="chips">{EXAMPLES.map((x) => <button key={x} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>}
+    <div className="log">{log.map((x, i) => <div key={i} className={`msg ${x.who}`}><span style={{ whiteSpace: "pre-line" }}>{x.text}</span>
+      {x.confirm && <div className="row2"><button disabled={a.busy} onClick={() => confirm(x.confirm!, i)}>Do it</button><button className="secondary" disabled={a.busy} onClick={() => cancel(i)}>Cancel</button></div>}</div>)}
+      {a.busy && <div className="msg guardian mut">Checking…</div>}</div>
+    <form className="ask" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Pay, record a sale, ask about stock or money" aria-label="Instruction for Guardian" />
+      {SR && <button type="button" className="secondary" disabled={listening || a.busy} onClick={listen}>{listening ? "…" : "Speak"}</button>}
+      <button type="submit" disabled={a.busy || !text.trim()}>Send</button>
+    </form>
+    <Err m={a.err} />
+    <p className="mut">Guardian reads your words with fixed rules, not AI. Payments and record changes are shown to you first and need your OK. Your caps and approval rules still apply.</p>
+  </div>;
+}
+
 function GuardianTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
   const { d, reload } = data; const tg = useAction<string>(); const o = d?.o;
   const pend = o?.requests.filter((r: any) => r.state === "PendingApproval") ?? [];
   return <><h1>Guardian</h1>
     <p className="mut">Guardian is tendr's agent. It works for you around the clock, inside the rules you set. No AI decides where money goes; fixed rules and the blockchain do.</p>
+    <GuardianChat onDone={reload} />
     {!!pend.length && <div className="card"><h2 style={{ marginTop: 0 }}>Waiting for you</h2>{pend.map((r: any) => <Approve key={r.request_id} r={r} done={reload} />)}</div>}
     <AgentKey data={data} />
     <div className="card"><h2 style={{ marginTop: 0 }}>What Guardian does on its own</h2>

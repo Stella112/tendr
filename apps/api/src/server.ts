@@ -1,3 +1,4 @@
+import { parseCommand } from "./commands";
 import { createHash } from "node:crypto";
 import { onHand, reconcile, supplierPrices, type Move } from "./inventory";
 import { buildDraft, claudeReader, draftFromText, MEDIA, type Reader } from "./drafts";
@@ -405,8 +406,8 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     return r;
   }
 
-  app.post("/api/stock", async (req: any) => {
-    const { signer, body } = await auth("stock-move", req);
+  app.post("/api/stock", async (req: any) => { const { signer, body } = await auth("stock-move", req); return stockMove(signer, body); });
+  async function stockMove(signer: string, body: any) {
     const it = db.prepare("SELECT * FROM items WHERE id = ?").get(String(body.itemId)) as any; if (!it) throw new HttpError(404, "item not found");
     if (signer !== it.owner && !isStaffOf(it.owner, signer)) throw new HttpError(403, "only the owner or their shop staff can record stock");
     const now = Math.floor(Date.now() / 1000); const moves = movesOf(it.owner); const level = onHand(moves, it.id);
@@ -430,6 +431,40 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       if (it.order_mandate) { const o = await autoOrder(it, moveId); return { ok: true, onHand: after, order: { state: o.state, reason: o.reason, txHash: (o as any).txHash } }; }
     } else if (after > it.restock_at && it.warned) db.prepare("UPDATE items SET warned = 0 WHERE id = ?").run(it.id);
     return { ok: true, onHand: after };
+  }
+
+  // ---- Guardian: one typed or spoken instruction from the owner, read by fixed rules (commands.ts) ----
+  // Reads answer at once. Payments and record changes are shown first and run only with confirm (a second signature).
+  app.post("/api/guardian", async (req: any) => {
+    const { signer, body } = await auth("guardian", req);
+    const text = String(body.text ?? "").slice(0, 300);
+    const payees = (db.prepare("SELECT y.mandate_id, y.address, y.label, m.label AS ml FROM payees y JOIN mandates m ON m.id = y.mandate_id WHERE m.owner = ?").all(signer) as any[])
+      .map((r) => ({ mandateId: r.mandate_id, mandateLabel: r.ml, address: r.address, label: r.label }));
+    const items = (db.prepare("SELECT id, name, unit, sell_price FROM items WHERE owner = ?").all(signer) as any[]).map((r) => ({ id: r.id, name: r.name, unit: r.unit, sellPrice: r.sell_price }));
+    const c = parseCommand(text, { payees, items });
+    if (c.kind === "unclear") return { kind: c.kind, reply: c.reason };
+    if (c.kind === "report") {
+      const now = Math.floor(Date.now() / 1000);
+      const r = summarise(ledgerEntries(db, signer), periodStart(c.period, now), now + 1);
+      return { kind: c.kind, reply: reportText(r, c.period === "day" ? "Today" : c.period === "week" ? "This week" : "This month", sym) };
+    }
+    if (c.kind === "stock") {
+      const moves = movesOf(signer); const list = c.itemId ? items.filter((i) => i.id === c.itemId) : items;
+      const rows = (db.prepare("SELECT id, restock_at FROM items WHERE owner = ?").all(signer) as any[]);
+      const lines = list.map((i) => { const n = onHand(moves, i.id); const low = n <= (rows.find((r) => r.id === i.id)?.restock_at ?? -1); return `${i.name}: ${n} ${i.unit}${low ? " (low)" : ""}`; });
+      return { kind: c.kind, reply: lines.length ? lines.join("\n") : "No stock items yet. Add them on the Stock page." };
+    }
+    if (!body.confirm) return { kind: c.kind, needsConfirm: true, reply: c.summary };
+    if (c.kind === "pay") {
+      const nonce = String(body.nonce ?? ""); if (!/^[\w-]{8,64}$/.test(nonce)) throw new HttpError(400, "missing nonce");
+      const r = await submitRequest(keccak256(toHex(`guardian:${signer}:${nonce}`)), c.mandateId, c.payee as Address, BigInt(c.amount), signer as Address,
+        c.invoiceNumber ? { number: c.invoiceNumber, amount: BigInt(c.amount) } : undefined);
+      const words: Record<string, string> = { Paid: "Paid.", PendingApproval: "Waiting for approval.", Blocked: "Blocked.", Failed: "Failed." };
+      return { kind: c.kind, result: r, reply: `${words[(r as any).state] ?? (r as any).state}${(r as any).reason ? ` ${(r as any).reason}.` : ""}` };
+    }
+    const r = c.kind === "sale" ? await stockMove(signer, { itemId: c.itemId, kind: "sale", qty: c.qty, price: c.unitPrice })
+      : await stockMove(signer, { itemId: c.itemId, kind: "in", qty: c.qty, unitCost: c.unitCost, supplier: c.supplier });
+    return { kind: c.kind, result: r, reply: `Recorded. ${c.itemName}: ${r.onHand} in stock.${(r as any).order ? ` Automatic restock order: ${(r as any).order.state}.` : ""}` };
   });
   app.get("/api/owner/:wallet/stock", async (req: any) => {
     const w = lc(addr(req.params.wallet, "wallet")); const period = ["day", "week", "month"].includes(req.query.period) ? req.query.period : "week";
