@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
 import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAccount, ownerKey, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
+import { Landing } from "./landing";
 import { createMandate, createProject, executeSwap, grantAgent, payRefund, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/Stella112/tendr/issues/new";
@@ -56,57 +57,6 @@ function OwnerSetup({ done }: { done: () => void }) {
   </div>;
 }
 
-function Dashboard() {
-  const [has, setHas] = useState(!!ownerKey());
-  const acct = ownerAccount();
-  const { d, err, reload } = useLoad(async () => {
-    if (!acct) return null;
-    const c = await config();
-    const [o, celo, cngn, usdt] = await Promise.all([api(`/api/owner/${acct.address}`), pc.getBalance({ address: acct.address }), balanceOf(c.tokens.cNGN, acct.address), balanceOf(c.tokens.USDT, acct.address)]);
-    return { o, celo, cngn, usdt };
-  }, [has]);
-  const g = useAction<string | undefined>(); const tg = useAction<string>();
-  if (!has || !acct) return <OwnerSetup done={() => setHas(true)} />;
-  const s = d?.o.session;
-  return <>
-    <div className="card">
-      <div className="mut">Owner wallet</div><code>{acct.address}</code>
-      {d && <div className="row"><span>{fmt(d.cngn)} cNGN</span><span>{fmt(d.usdt)} USDT</span><span>{fmt(d.celo, 18).slice(0, 6)} CELO</span></div>}
-      {d && d.celo < 300000000000000000n && <div className="err">Low CELO: add CELO so tendr can pay network fees.</div>}
-    </div>
-    <nav><a className="btn" href="#/new/project">New project</a><a className="btn" href="#/new/vehicle">Vehicle</a><a className="btn" href="#/new/shop">Shop</a></nav>
-    <nav><a className="btn secondary" href="#/fund">Fund: USDT → cNGN</a><a className="btn secondary" href="#/new/paylink">New pay link</a></nav>
-    <nav><a className="btn secondary" href="#/new/agreement">Hire-purchase / rental</a><a className="btn secondary" href="#/report">Money in and out</a></nav>
-    <nav><a className="btn secondary" href="#/shop">Shop credit and refunds</a><a className="btn secondary" href="#/reserves">Protect money</a><a className="btn secondary" href={`#/stock/${ownerAccount()?.address}`}>Stock</a></nav>
-    <div className="card">
-      <h2>Agent key</h2>
-      {s && !s.revoked ? <p>Active until {new Date(s.expiry * 1000).toLocaleString()}</p> : <p className="mut">{s?.revoked ? "Revoked." : "Not granted yet."} The agent can only call tendr's payment contract, never move tokens directly.</p>}
-      {(!s || s.revoked) && <button disabled={g.busy} onClick={() => g.run(() => grantAgent(7).then((t) => { reload(); return t; }))}>{g.busy ? "Granting…" : "Grant agent key (7 days)"}</button>}
-      {s && !s.revoked && <button className="danger" disabled={g.busy} onClick={() => g.run(() => revokeAgent().then((t) => { reload(); return t; }))}>{g.busy ? "Revoking…" : "Revoke agent key (one transaction)"}</button>}
-      {g.res && <Ok>Done. <Tx h={g.res} /></Ok>}<Err m={g.err} />
-    </div>
-    <div className="card">
-      <h2>Telegram</h2>
-      {d?.o.telegramLinked ? <p>Linked. Alerts go to Telegram.</p> : <>
-        <button className="secondary" disabled={tg.busy} onClick={() => tg.run(async () => (await api("/api/telegram/code", await ownerSigned("telegram-code", {}))).code)}>Get a link code</button>
-        {tg.res && <Ok>Send <b>/start {tg.res}</b> to the tendr bot within 15 minutes.</Ok>}<Err m={tg.err} /></>}
-    </div>
-    <Err m={err} />
-    {d?.o.projects.map((p: any) => <a key={p.id} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }} href={`#/project/${p.id}`}>
-      <b>{p.name}</b> <span className="pill">Project</span><div className="mut">{p.stages.filter((x: any) => x.state === "Released").length}/{p.stages.length} stages released{p.held ? " · on hold" : ""}</div></a>)}
-    {d?.o.mandates.map((m: any) => <a key={m.id} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }} href={`#/mandate/${m.id}`}>
-      <b>{m.label}</b> <span className="pill">{m.mode}</span><div className="mut">{fmt(m.per_payment_cap)} per payment · {fmt(m.period_cap)} per {m.period}</div></a>)}
-    {d?.o.agreements?.map((g: any) => <a key={g.id} className="card" style={{ display: "block", color: "inherit", textDecoration: "none" }} href={`#/a/${g.id}`}>
-      <b>{g.asset}</b> <span className="pill">{g.kind}</span><div className="mut">{fmt(g.progress.paid)} {g.symbol} paid{g.progress.percent !== null ? ` · ${g.progress.percent}%` : ""} · {g.progress.status}{g.confirmed ? "" : " · waiting for operator"}</div></a>)}
-    {d?.o.paylinks.map((l: any) => <div key={l.id} className="card"><b>{l.label}</b> <span className="pill">pay link</span>
-      <div className="mut">{l.expected_amount ? `${fmt(l.expected_amount)} expected ` : ""}{l.every ? `every ${l.every}` : ""}</div><code>{location.origin}/#/pay/{l.id}</code></div>)}
-    {!!d?.o.requests.filter((r: any) => r.state === "PendingApproval").length && <div className="card"><h2>Waiting for you</h2>
-      {d.o.requests.filter((r: any) => r.state === "PendingApproval").map((r: any) => <Approve key={r.request_id} r={r} done={reload} />)}</div>}
-    {d && (d.o.creditPolicies.length || d.o.credits.length || d.o.refunds.length || d.o.mandates.some((m: any) => m.mode === "shop")) ? <ShopControls o={d.o} reload={reload} /> : null}
-    <div className="card"><h2>Activity</h2>{d?.o.events.map((e: any, i: number) => <div key={i} className="row"><span>{e.detail}</span><Tx h={e.tx_hash} /></div>)}{d && !d.o.events.length && <p className="mut">Nothing yet.</p>}</div>
-    <button className="secondary" onClick={() => { if (confirm("Remove the owner key from this browser? Make sure you have the backup.")) { forgetOwnerKey(); setHas(false); } }}>Remove key from this browser</button>
-  </>;
-}
 function Approve({ r, done }: { r: any; done: () => void }) {
   const a = useAction<any>();
   return <div className="row"><span>{fmt(r.amount)} to {short(r.payee)}</span>
@@ -249,7 +199,7 @@ function AgreementView({ id }: { id: string }) {
 function ReportPage() {
   const acct = ownerAccount(); const [period, setPeriod] = useState("week");
   const { d, err } = useLoad(async () => acct ? api(`/api/owner/${acct.address}/report?period=${period}`) : null, [period]);
-  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/">Home</a></p></div>;
+  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/app">Open the app</a></p></div>;
   return <div className="card"><h1>Money in and out</h1>
     <p className="mut">Only payments that went through tendr: pay-link payments to you, and payments and stage releases made by the agent. Not formal accounting.</p>
     <select value={period} onChange={(e) => setPeriod(e.target.value)}><option value="day">Today</option><option value="week">This week</option><option value="month">This month</option></select>
@@ -294,7 +244,7 @@ function ShopControls({ o, reload }: { o: any; reload: () => void }) {
 function ShopPage() {
   const acct = ownerAccount();
   const { d, err, reload } = useLoad(async () => acct ? api(`/api/owner/${acct.address}`) : null, []);
-  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/">Home</a></p></div>;
+  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/app">Open the app</a></p></div>;
   return <>{d && <ShopControls o={d} reload={reload} />}<Err m={err} /></>;
 }
 
@@ -393,7 +343,7 @@ function ReservesPage() {
   const a = useAction<any>();
   useEffect(() => { if (d && rows === null) { const c = d[0].find((x: any) => x.symbol === "cNGN");
     setRows(c.reserves.length ? c.reserves.map((r: any) => ({ name: r.name, amount: fmt(r.amount), mandateId: r.mandateId ?? "" })) : [{ name: "restocking", amount: "", mandateId: "" }, { name: "operating", amount: "", mandateId: "" }, { name: "emergency", amount: "", mandateId: "" }]); } }, [d]);
-  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/">Home</a></p></div>;
+  if (!acct) return <div className="card"><p>Set up your owner wallet first. <a href="#/app">Open the app</a></p></div>;
   return <>{d && d[0].map((t: any) => <div key={t.symbol} className="card"><h2>{t.symbol}</h2>
       <div className="row"><span>In your wallet</span><b>{t.balance === null ? "?" : fmt(t.balance)}</b></div>
       {t.reserves.map((r: any) => <div key={r.name} className="row"><span>Protected: {r.name}{r.mandateId ? ` (for ${r.mandateId})` : ""}</span><span>{fmt(r.amount)}</span></div>)}
@@ -512,32 +462,234 @@ function Receipt({ id }: { id: string }) {
     <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`Receipt: ${d.display} ${d.symbol} for ${d.label} ${location.href}`)}`}>Share on WhatsApp</a></>}<Err m={err} /></div>;
 }
 
+// ---------------- App shell: three modes, bottom nav, no sidebar ----------------
+type Mode = "shop" | "hire" | "diaspora";
+const MODES: { id: Mode; label: string; ic: string }[] = [{ id: "shop", label: "Shop", ic: "🏪" }, { id: "hire", label: "Hire", ic: "🛺" }, { id: "diaspora", label: "Diaspora", ic: "🏗️" }];
+function useMode(): [Mode, (m: Mode) => void] {
+  const [m, setM] = useState<Mode>(() => (localStorage.getItem("tendr.mode") as Mode) || "diaspora");
+  return [m, (x) => { localStorage.setItem("tendr.mode", x); setM(x); }];
+}
+const ago = (t: number) => { const s = Math.floor(Date.now() / 1000) - t; return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`; };
+const EVIC: Record<string, string> = { Paid: "✅", Blocked: "⛔", PendingApproval: "⏳", Released: "🏗️", Claimed: "🔨", Confirmed: "✍️", PaymentReceived: "💰", Funded: "💱", KeyGranted: "🔑", KeyRevoked: "🔒", Restock: "📦", RestockOrder: "📦", StockCountDiffers: "⚠️", Failed: "❗" };
+
+function useOwnerData() {
+  const acct = ownerAccount();
+  const r = useLoad(async () => {
+    if (!acct) return null;
+    const c = await config();
+    const [o, celo, cngn, usdt, alloc] = await Promise.all([api(`/api/owner/${acct.address}`), pc.getBalance({ address: acct.address }), balanceOf(c.tokens.cNGN, acct.address), balanceOf(c.tokens.USDT, acct.address), api(`/api/owner/${acct.address}/allocation`).catch(() => null)]);
+    return { o, celo, cngn, usdt, alloc };
+  }, []);
+  return { acct, ...r };
+}
+
+function attention(d: any, mode: Mode) {
+  const out: { ic: string; t: string; s: string; href?: string; kind?: "info" }[] = [];
+  if (!d) return out;
+  const o = d.o; const now = Date.now() / 1000;
+  if (d.celo < 300000000000000000n) out.push({ ic: "⛽", t: "Add a little CELO", s: "Your wallet needs CELO for network fees.", href: "#/app/wallet" });
+  if (!o.session || o.session.revoked) out.push({ ic: "🔑", t: "Agent is switched off", s: "Give the agent a limited key so it can pay inside your rules.", href: "#/app/guardian" });
+  else if (o.session.expiry - now < 48 * 3600) out.push({ ic: "⌛", t: "Agent key expires soon", s: new Date(o.session.expiry * 1000).toLocaleString(), href: "#/app/guardian" });
+  if (!o.telegramLinked) out.push({ ic: "💬", t: "Get alerts on Telegram", s: "Link @tendragentbot in 30 seconds.", href: "#/app/guardian", kind: "info" });
+  const pend = o.requests.filter((r: any) => r.state === "PendingApproval");
+  if (pend.length) out.push({ ic: "⏳", t: `${pend.length} payment${pend.length > 1 ? "s" : ""} waiting for you`, s: "Approve or leave them.", href: "#/app/guardian" });
+  if (mode === "shop") {
+    const c = o.credits.filter((x: any) => x.state === "PendingApproval").length + o.refunds.filter((x: any) => x.state === "PendingApproval").length;
+    if (c) out.push({ ic: "🧾", t: `${c} credit sale or refund to decide`, s: "Staff asked for your approval.", href: "#/shop" });
+  }
+  if (mode === "hire") for (const g of o.agreements ?? []) {
+    if (g.progress.status === "Overdue") out.push({ ic: "🚨", t: `${g.asset}: payment overdue`, s: `${fmt(g.progress.arrears)} ${g.symbol} behind`, href: `#/a/${g.id}` });
+    else if (!g.confirmed) out.push({ ic: "✍️", t: `${g.asset}: waiting for the operator to sign`, s: "Send them the agreement link.", href: `#/a/${g.id}`, kind: "info" });
+  }
+  if (mode === "diaspora") for (const p of o.projects) {
+    const cl = p.stages.find((x: any) => x.state === "Claimed");
+    if (cl) out.push({ ic: "🔨", t: `${p.name}: stage ${cl.idx + 1} finished`, s: "Waiting for your verifier to confirm.", href: `#/project/${p.id}`, kind: "info" });
+    if (p.held) out.push({ ic: "⏸️", t: `${p.name} is on hold`, s: "No releases until you resume.", href: `#/project/${p.id}`, kind: "info" });
+  }
+  return out;
+}
+
+const QUICK: Record<Mode, { ic: string; t: string; href: (w: string) => string }[]> = {
+  shop: [{ ic: "🔗", t: "Takings link", href: () => "#/new/paylink" }, { ic: "📦", t: "Stock", href: (w) => `#/stock/${w}` }, { ic: "🧾", t: "Credit & refunds", href: () => "#/shop" }, { ic: "📊", t: "Report", href: () => "#/report" }],
+  hire: [{ ic: "📝", t: "New agreement", href: () => "#/new/agreement" }, { ic: "🔗", t: "Daily pay-in", href: () => "#/new/paylink" }, { ic: "🔧", t: "Repair wallet", href: () => "#/new/vehicle" }, { ic: "📊", t: "Report", href: () => "#/report" }],
+  diaspora: [{ ic: "🏗️", t: "New project", href: () => "#/new/project" }, { ic: "💱", t: "Fund in $", href: () => "#/fund" }, { ic: "🛡️", t: "Protect money", href: () => "#/reserves" }, { ic: "📊", t: "Report", href: () => "#/report" }],
+};
+const PRIMARY: Record<Mode, { t: string; href: string }> = { shop: { t: "Set up shop payments", href: "#/new/shop" }, hire: { t: "Put an asset on hire", href: "#/new/agreement" }, diaspora: { t: "Start a project", href: "#/new/project" } };
+
+function Shell({ tab, children, mode, setMode, alerts }: { tab: string; children: ReactNode; mode: Mode; setMode: (m: Mode) => void; alerts?: number }) {
+  return <div className="shell">
+    <div className="topbar"><div className="t1"><a className="logo" href="#/">tendr</a>
+      <div style={{ display: "flex", gap: 8 }}><a className="iconbtn" href="#/app/guardian" aria-label="Alerts">🔔{!!alerts && <span className="dot" />}</a><a className="iconbtn" href="#/app/settings" aria-label="Settings">⚙️</a></div></div>
+      <div className="modes">{MODES.map((m) => <button key={m.id} className={m.id === mode ? "on" : ""} onClick={() => setMode(m.id)}>{m.ic} {m.label}</button>)}</div></div>
+    <main>{children}</main>
+    <nav className="bottomnav">{[["home", "🏠", "Home", "#/app"], ["book", "📒", "Book", "#/app/book"], ["wallet", "👛", "Wallet", "#/app/wallet"], ["guardian", "🛡️", "Guardian", "#/app/guardian"]].map(([k, ic, t, h]) =>
+      <a key={k} href={h} className={tab === k ? "on" : ""}><span>{ic}</span>{t}</a>)}</nav>
+  </div>;
+}
+
+function Sheet({ open, close, children }: { open: boolean; close: () => void; children: ReactNode }) {
+  if (!open) return null;
+  return <div className="sheet-bg" onClick={close}><div className="sheet" onClick={(e) => e.stopPropagation()}><div className="grab" />{children}</div></div>;
+}
+
+function HomeTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerData> }) {
+  const { d, err, acct } = data; const [sheet, setSheet] = useState(false);
+  const w = acct!.address; const att = attention(d, mode);
+  const prot = d?.alloc?.find((x: any) => x.symbol === "cNGN");
+  const items = !d ? [] : mode === "diaspora" ? d.o.projects.map((p: any) => ({ ic: "🏗️", t: p.name, s: `${p.stages.filter((x: any) => x.state === "Released").length} of ${p.stages.length} stages released${p.held ? " · on hold" : ""}`, href: `#/project/${p.id}` }))
+    : mode === "hire" ? [...(d.o.agreements ?? []).map((g: any) => ({ ic: "🛺", t: g.asset, s: `${g.kind} · ${fmt(g.progress.paid)} ${g.symbol} paid${g.progress.percent !== null ? ` · ${g.progress.percent}%` : ""} · ${g.progress.status}`, href: `#/a/${g.id}` })),
+      ...d.o.mandates.filter((m: any) => m.mode === "vehicle").map((m: any) => ({ ic: "🔧", t: m.label, s: `Repairs: up to ${fmt(m.per_payment_cap)} per payment`, href: `#/mandate/${m.id}` }))]
+    : d.o.mandates.filter((m: any) => m.mode === "shop").map((m: any) => ({ ic: "🏪", t: m.label, s: `Suppliers: up to ${fmt(m.per_payment_cap)} per payment, ${fmt(m.period_cap)} per ${m.period}`, href: `#/mandate/${m.id}` }));
+  return <>
+    <div className="hero"><div className="lbl">{mode === "diaspora" ? "Money for projects at home" : mode === "hire" ? "Money from your assets" : "Shop money"}</div>
+      <div className="num">₦{d ? fmt(d.cngn) : "…"}</div>
+      <div className="sub"><span>${d ? fmt(d.usdt) : "…"} USD₮</span>{prot && <span>🛡️ ₦{fmt((BigInt(prot.balance ?? 0) - BigInt(prot.surplus ?? 0)).toString())} protected</span>}</div></div>
+    <div className="primary"><a className="btn" href={PRIMARY[mode].href}>{PRIMARY[mode].t}</a><button className="secondary" style={{ width: 64, flex: "none" }} onClick={() => setSheet(true)} aria-label="More actions">＋</button></div>
+    <div className="qa">{QUICK[mode].map((q) => <a key={q.t} href={q.href(w)}><span>{q.ic}</span>{q.t}</a>)}</div>
+    {!!att.length && <><div className="sec-h"><h2>Needs attention</h2></div>{att.map((a) => <a key={a.t} href={a.href} style={{ textDecoration: "none", color: "inherit" }}><div className={`att ${a.kind ?? ""}`}><span className="ic">{a.ic}</span><div><b>{a.t}</b><div className="mut">{a.s}</div></div></div></a>)}</>}
+    <div className="sec-h"><h2>{mode === "diaspora" ? "Projects" : mode === "hire" ? "Assets" : "Shop"}</h2><a href="#/app/book">Book ›</a></div>
+    {items.length ? items.map((x: any) => <a key={x.href} className="tile" href={x.href}><span className="ic">{x.ic}</span><span className="grow"><b>{x.t}</b><span className="mut">{x.s}</span></span><span className="chev">›</span></a>)
+      : d && <a className="tile" href={PRIMARY[mode].href}><span className="ic">＋</span><span className="grow"><b>Nothing here yet</b><span className="mut">{PRIMARY[mode].t}</span></span></a>}
+    <div className="sec-h"><h2>Recent activity</h2><a href="#/app/guardian">All ›</a></div>
+    <div className="feed">{d?.o.events.slice(0, 6).map((e: any, i: number) => <div key={i} className="it"><span>{EVIC[e.kind] ?? "•"}</span><span>{e.detail} <Tx h={e.tx_hash} /></span><span className="when">{ago(e.at)}</span></div>)}{d && !d.o.events.length && <p className="mut">Nothing yet.</p>}</div>
+    <Err m={err} />
+    <Sheet open={sheet} close={() => setSheet(false)}><h2>Quick actions</h2>
+      {[...QUICK.diaspora, ...QUICK.hire, ...QUICK.shop].filter((q, i, a) => a.findIndex((x) => x.t === q.t) === i).map((q) => <a key={q.t} className="tile" href={q.href(w)} onClick={() => setSheet(false)}><span className="ic">{q.ic}</span><span className="grow"><b>{q.t}</b></span><span className="chev">›</span></a>)}
+    </Sheet>
+  </>;
+}
+
+const BOOK: Record<Mode, { ic: string; t: string; s: string; href: (w: string) => string }[]> = {
+  shop: [
+    { ic: "📦", t: "Sales and stock", s: "Record sales, stock in and counts. Restock alerts and automatic orders.", href: (w) => `#/stock/${w}` },
+    { ic: "🚚", t: "Suppliers", s: "Staff pay only approved suppliers, inside caps.", href: () => "#/new/shop" },
+    { ic: "🧾", t: "Customer credit and refunds", s: "Staff credit limits, repay links, refunds you approve.", href: () => "#/shop" },
+    { ic: "🔗", t: "Takings links", s: "Customers pay your wallet directly. Receipt for every payment.", href: () => "#/new/paylink" },
+    { ic: "🛡️", t: "Capital and protected money", s: "Restocking and operating money the agent can't touch.", href: () => "#/reserves" },
+    { ic: "📊", t: "Reports", s: "Money in and out, sales against takings.", href: () => "#/report" },
+  ],
+  hire: [
+    { ic: "📝", t: "Hire-purchase and rentals", s: "Agreements both sides sign, with progress and arrears.", href: () => "#/new/agreement" },
+    { ic: "🔗", t: "Daily and weekly pay-ins", s: "Drivers pay your wallet. Missed pay-ins alert you.", href: () => "#/new/paylink" },
+    { ic: "🔧", t: "Maintenance", s: "A repair wallet that pays only approved garages, inside a weekly cap.", href: () => "#/new/vehicle" },
+    { ic: "🛡️", t: "Maintenance reserve", s: "Keep repair money aside.", href: () => "#/reserves" },
+    { ic: "📊", t: "Reports", s: "Money in and out per asset.", href: () => "#/report" },
+  ],
+  diaspora: [
+    { ic: "🏗️", t: "Projects and milestones", s: "Stages, contractor and verifier fixed by you.", href: () => "#/new/project" },
+    { ic: "💱", t: "Fund in dollars", s: "USD₮ becomes naira stablecoin on Textile FX.", href: () => "#/fund" },
+    { ic: "🛡️", t: "Budget and protected money", s: "Unreleased stages are always protected. Convert surplus back to dollars.", href: () => "#/reserves" },
+    { ic: "📊", t: "Reports", s: "What went out, to whom, with proof.", href: () => "#/report" },
+  ],
+};
+function BookTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerData> }) {
+  const w = data.acct!.address; const o = data.d?.o;
+  return <><h1>{MODES.find((m) => m.id === mode)!.label} book</h1>
+    {BOOK[mode].map((b) => <a key={b.t} className="tile" href={b.href(w)}><span className="ic">{b.ic}</span><span className="grow"><b>{b.t}</b><span className="mut">{b.s}</span></span><span className="chev">›</span></a>)}
+    {mode === "diaspora" && o?.projects.map((p: any) => <a key={p.id} className="tile" href={`#/project/${p.id}`}><span className="ic">📍</span><span className="grow"><b>{p.name}</b><span className="mut">Contractor {short(p.contractor)} · verifier {short(p.verifier)}</span></span><span className="chev">›</span></a>)}
+    {o && <><div className="sec-h"><h2>Pay links</h2></div>{o.paylinks.length ? o.paylinks.map((l: any) => <div key={l.id} className="tile"><span className="ic">🔗</span><span className="grow"><b>{l.label}</b><code>{location.origin}/#/pay/{l.id}</code></span></div>) : <p className="mut">None yet.</p>}</>}
+  </>;
+}
+
+function AgentKey({ data }: { data: ReturnType<typeof useOwnerData> }) {
+  const g = useAction<string | undefined>(); const s = data.d?.o.session;
+  return <div className="card"><h2 style={{ marginTop: 0 }}>Agent permission</h2>
+    {s && !s.revoked ? <p>Active until <b>{new Date(s.expiry * 1000).toLocaleString()}</b>. It can only pay through tendr's rules: approved payees, your caps, stages your verifier signed.</p> : <p className="mut">{s?.revoked ? "Switched off." : "Not given yet."} The agent can only call tendr's payment contract, never move your money directly.</p>}
+    {(!s || s.revoked) && <button disabled={g.busy} onClick={() => g.run(() => grantAgent(7).then((t) => { data.reload(); return t; }))}>{g.busy ? "Granting…" : "Grant agent key (7 days)"}</button>}
+    {s && !s.revoked && <button className="danger" disabled={g.busy} onClick={() => g.run(() => revokeAgent().then((t) => { data.reload(); return t; }))}>{g.busy ? "Revoking…" : "Revoke agent key (one transaction)"}</button>}
+    {g.res && <Ok>Done. <Tx h={g.res} /></Ok>}<Err m={g.err} /></div>;
+}
+
+function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
+  const { d, acct } = data;
+  return <><h1>Wallet</h1>
+    <div className="card"><div className="mut">Your wallet (only you hold the key)</div><code>{acct!.address}</code>
+      <div className="row"><span>Naira (cNGN)</span><b>₦{d ? fmt(d.cngn) : "…"}</b></div>
+      <div className="row"><span>Dollars (USD₮)</span><b>${d ? fmt(d.usdt) : "…"}</b></div>
+      <div className="row"><span>CELO for fees</span><b>{d ? fmt(d.celo, 18).slice(0, 6) : "…"}</b></div></div>
+    {d?.alloc?.filter((t: any) => t.symbol === "cNGN").map((t: any) => <div key={t.symbol} className="card"><h2 style={{ marginTop: 0 }}>Where your naira is</h2>
+      {t.reserves.map((r: any) => <div key={r.name} className="row"><span>🛡️ {r.name}</span><span>₦{fmt(r.amount)}</span></div>)}
+      {t.stageMoney !== "0" && <div className="row"><span>🏗️ Unreleased project stages</span><span>₦{fmt(t.stageMoney)}</span></div>}
+      <div className="row"><span>Free to use</span><b>₦{t.surplus === null ? "?" : fmt(t.surplus)}</b></div></div>)}
+    <a className="tile" href="#/fund"><span className="ic">💱</span><span className="grow"><b>Dollars → naira</b><span className="mut">Convert USD₮ to cNGN on Textile FX</span></span><span className="chev">›</span></a>
+    <a className="tile" href="#/reserves"><span className="ic">🔁</span><span className="grow"><b>Naira → dollars, and protected money</b><span className="mut">Convert surplus back to USD₮. Set reserves.</span></span><span className="chev">›</span></a>
+    <AgentKey data={data} />
+  </>;
+}
+
+function GuardianTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
+  const { d, reload } = data; const tg = useAction<string>(); const o = d?.o;
+  const pend = o?.requests.filter((r: any) => r.state === "PendingApproval") ?? [];
+  return <><h1>Guardian</h1>
+    <p className="mut">Guardian is tendr's agent. It works for you around the clock, inside the rules you set. No AI decides where money goes; fixed rules and the blockchain do.</p>
+    {!!pend.length && <div className="card"><h2 style={{ marginTop: 0 }}>Waiting for you</h2>{pend.map((r: any) => <Approve key={r.request_id} r={r} done={reload} />)}</div>}
+    <AgentKey data={data} />
+    <div className="card"><h2 style={{ marginTop: 0 }}>What Guardian does on its own</h2>
+      {["Checks every payment request: approved payee, caps, invoice, duplicates, unusual amounts, protected money", "Releases a project stage only after your verifier signs", "Pays your automatic restock orders when stock runs low", "Alerts you when a pay-in is missed or credit is overdue", "Warns you 48 hours before its key expires", "Sends you a daily money summary"].map((t) => <div key={t} className="row"><span>✓ {t}</span></div>)}</div>
+    <div className="card"><h2 style={{ marginTop: 0 }}>Telegram</h2>
+      {o?.telegramLinked ? <p>Linked. Every alert also goes to Telegram. Reply <b>/approve</b>, <b>/hold</b> or <b>/status</b> there.</p> : <>
+        <p className="mut">Get every alert on your phone and approve from Telegram.</p>
+        <button className="secondary" disabled={tg.busy} onClick={() => tg.run(async () => (await api("/api/telegram/code", await ownerSigned("telegram-code", {}))).code)}>Get a link code</button>
+        {tg.res && <Ok>Send <b>/start {tg.res}</b> to <a href="https://t.me/tendragentbot" target="_blank">@tendragentbot</a> within 15 minutes.</Ok>}<Err m={tg.err} /></>}</div>
+    <div className="sec-h"><h2>Everything Guardian did</h2></div>
+    <div className="feed">{o?.events.map((e: any, i: number) => <div key={i} className="it"><span>{EVIC[e.kind] ?? "•"}</span><span>{e.detail} <Tx h={e.tx_hash} /></span><span className="when">{ago(e.at)}</span></div>)}{o && !o.events.length && <p className="mut">Nothing yet.</p>}</div>
+  </>;
+}
+
+function SettingsTab({ onRemoved }: { onRemoved: () => void }) {
+  return <><h1>Settings</h1>
+    <div className="card"><div className="mut">Owner wallet</div><code>{ownerAccount()?.address}</code></div>
+    <a className="tile" href="https://github.com/Stella112/tendr/blob/main/docs/TESTER_GUIDE.md" target="_blank"><span className="ic">📘</span><span className="grow"><b>Guide</b></span><span className="chev">›</span></a>
+    <a className="tile" href={REPORT} target="_blank"><span className="ic">🐞</span><span className="grow"><b>Report a problem</b></span><span className="chev">›</span></a>
+    <button className="secondary" onClick={() => { if (confirm("Remove the owner key from this browser? Make sure you have the backup.")) { forgetOwnerKey(); onRemoved(); } }}>Remove key from this browser</button></>;
+}
+
+const OWNER_PAGES = new Set(["new", "a", "report", "shop", "stock", "reserves", "fund", "mandate", "project"]);
 function App() {
   const r = useRoute();
-  const [p0, p1, p2] = r;
+  const [p0, p1] = r;
+  const [mode, setMode] = useMode();
+  const [has, setHas] = useState(!!ownerKey());
+  const data = useOwnerData();
+  if (!p0) return <Landing />;
+  if (p0 === "app" || OWNER_PAGES.has(p0)) {
+    const isTab = p0 === "app"; const tab = isTab ? (p1 || "home") : "book";
+    const alerts = attention(data.d, mode).filter((a) => !a.kind).length;
+    let body: ReactNode;
+    if (!has || !data.acct) body = <OwnerSetup done={() => { setHas(true); location.reload(); }} />;
+    else if (!isTab) body = <><a className="back" href="#/app" onClick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>‹ Back</a>{ownerPage(p0, p1)}</>;
+    else if (tab === "book") body = <BookTab mode={mode} data={data} />;
+    else if (tab === "wallet") body = <WalletTab data={data} />;
+    else if (tab === "guardian") body = <GuardianTab data={data} />;
+    else if (tab === "settings") body = <SettingsTab onRemoved={() => setHas(false)} />;
+    else body = <HomeTab mode={mode} data={data} />;
+    return <Shell tab={tab} mode={mode} setMode={setMode} alerts={alerts}>{body}</Shell>;
+  }
   let page: ReactNode;
-  if (!p0) page = <Dashboard />;
-  else if (p0 === "new" && p1 === "project") page = <NewProject />;
-  else if (p0 === "new" && (p1 === "vehicle" || p1 === "shop")) page = <NewMandate mode={p1} />;
-  else if (p0 === "new" && p1 === "paylink") page = <NewPaylink />;
-  else if (p0 === "new" && p1 === "agreement") page = <NewAgreement />;
-  else if (p0 === "a") page = <AgreementView id={p1} />;
-  else if (p0 === "report") page = <ReportPage />;
-  else if (p0 === "staff") page = <StaffPage owner={p1} />;
-  else if (p0 === "shop") page = <ShopPage />;
-  else if (p0 === "stock") page = <StockPage owner={p1} />;
-  else if (p0 === "reserves") page = <ReservesPage />;
-  else if (p0 === "fund") page = <Fund />;
-  else if (p0 === "mandate") page = <MandateView id={p1} />;
-  else if (p0 === "project") page = <ProjectView id={p1} />;
+  if (p0 === "staff") page = <StaffPage owner={p1} />;
   else if (p0 === "op") page = <Operator id={p1} />;
   else if (p0 === "claim") page = <Claim id={p1} />;
   else if (p0 === "verify") page = <Verify id={p1} />;
   else if (p0 === "pay") page = <Pay id={p1} />;
   else if (p0 === "r") page = <Receipt id={p1} />;
   else page = <p>Page not found. <a href="#/">Home</a></p>;
-  void p2;
-  return <main><header><b>tendr</b><span>Own more. Worry less.</span></header>{page}</main>;
+  return <div className="public"><div className="pubtop"><a href="#/">tendr</a><span className="mut">Own more. Worry less.</span></div>{page}</div>;
 }
+function ownerPage(p0: string, p1: string): ReactNode {
+  if (p0 === "new" && p1 === "project") return <NewProject />;
+  if (p0 === "new" && (p1 === "vehicle" || p1 === "shop")) return <NewMandate mode={p1} />;
+  if (p0 === "new" && p1 === "paylink") return <NewPaylink />;
+  if (p0 === "new" && p1 === "agreement") return <NewAgreement />;
+  if (p0 === "a") return <AgreementView id={p1} />;
+  if (p0 === "report") return <ReportPage />;
+  if (p0 === "shop") return <ShopPage />;
+  if (p0 === "stock") return <StockPage owner={p1} />;
+  if (p0 === "reserves") return <ReservesPage />;
+  if (p0 === "fund") return <Fund />;
+  if (p0 === "mandate") return <MandateView id={p1} />;
+  if (p0 === "project") return <ProjectView id={p1} />;
+  return <p>Page not found.</p>;
+}
+
 
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
