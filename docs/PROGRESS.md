@@ -41,3 +41,4 @@
 - README: fixed stale test count and owner-key/passkey line, added the live-database and webhook facts.
 - Still open for submission: named users (MARIS TO FILL), independent users (0), Telegram alert run, phone/MiniPay run (V10), tester-guide screenshots, demo recording, AskBots issues.
 - 2026-12-06: Self track dropped (D46); Rental deposits, bookings and returns put in BACKLOG (D47). Docs only.
+- 2026-12-06: feature audit (docs/AUDIT.md); V17 Altana fee = $0.50 USD-pegged + relay (~$0.55 per owner wallet); V18 Fortytwo docs read, no key yet.

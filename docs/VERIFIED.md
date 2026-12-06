@@ -204,3 +204,15 @@ Altana wallet for XP (registered on the Keystore): `0xeE74ba886b522bC62415476B9A
 - ox 0.14.67 (`npm view ox`: published 2026-11-12, maintainers jmoxey, awkweb; same version viem 2.58.8 depends on): `WebAuthnP256.verify` checks rpIdHash, UP flag, type webauthn.get, challenge and origin (source read in `_esm/webauthn/Authentication.js`).
 - Verified by test (apps/api/src/passkey.test.ts, 6 tests): accepted for a held admin passkey; rejected for another message, an unheld key, an expiring or non-WebAuthn key, another rpId or origin; replay refused; refused where passkeys are not enabled.
 - UNVERIFIED on mainnet: that the onchain publicKey of a real passkey admin is the 64-byte x||y our check compares (expected from the SDK comment "Flat P256 public key (x || y)"); passkey creation and signing in MiniPay's in-app browser; Textile TakerControl with a passkey wallet (Textile says smart accounts verify by EIP-1271; no admin-passkey 1271 path is documented). Needs Maris's phone and ~11 CELO in the new wallet.
+
+## V17. Altana KeyStore registration fee, what "11 CELO" is (2026-12-06)
+- Source: installed @altananetwork/sdk 1.2.0 `dist/internal/keystore.d.ts` (read 2026-12-06): `getRegistrationFeeInWei()` is oracle-driven, "a USD fee (currently $0.50)"; excess `msg.value` is refunded to the sender.
+- Onchain read (`scripts/altana-fee.ts`, KeyStoreController 0x47bA…D1D6): `registrationFeeUSD` = 0.5e18; `getRegistrationFeeInWei` = 10.4319 CELO; `priceFeed` 0x0568fD19986748cEfF3301e55c0eb1E729E0Ab7e, "CELO / USD", 0.04793, updated 2026-12-06T13:50:50Z.
+- So the one-time cost is $0.50 for the admin-key registration plus the relay fee (~0.99 CELO, ~$0.05 at that price): about $0.55 per owner wallet. Shops, vehicles and projects are mandates in the shared C1 contract, so no per-business cost beyond gas/relay fees.
+
+## V18. Fortytwo inference API, docs only (2026-12-06)
+- Sources: https://docs.fortytwo.network/docs/quickstart.md, /docs/models.md, /docs/access.md, /docs/pricing.md, /docs/limits.md, /docs/chat-completions.md, /legal/terms-of-service.md (read 2026-12-06).
+- Base URL `https://api.fortytwo.network/v1`, `POST /chat/completions`, `Authorization: Bearer <key>`; server-side only (no browser CORS). Prepaid credits from $5; no free credit.
+- Models: `qwen/qwen3.8-27b`, `deepseek/deepseek-v4.1-flash-1017` (+ `:free`), `nvidia/nemotron-3.5-super-vl`; all list text and image input (PNG/JPEG/WebP). JSON mode, `json_schema` strict, tool calling supported.
+- `:free` model requests are used for training: do not send user data there (CLAUDE.md §3.C.14). Paid requests: zero retention by default.
+- Not yet exercised by a spike: no key.
