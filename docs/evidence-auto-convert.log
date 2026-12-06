@@ -16,3 +16,12 @@
 2026-12-06T21:03:46.110Z   reactor allowance left cNGN: 0
 2026-12-06T21:03:56.177Z 5 revoke status=revoked tx=0x527fbdcb4498925cf0a415cba1c6c340123176c9a3f8c869dfca851168c443ea
 2026-12-06T21:03:58.393Z after: USDT 974578 cNGN -1461484000 CELO 0
+2026-12-06T21:16:40.154Z ---- run 3 (top-up) ----
+2026-12-06T21:16:42.842Z wallet 0xeE74ba886b522bC62415476B9A9B3363C925ef9A USDT 1164285 cNGN 493113051 CELO 153979962128071057; reactor allowance USDT 1000000
+2026-12-06T21:17:05.813Z 1 grant (USDT cap 1.50/day) status=granted legs=["0x21900eb3dd0a6c10fcd15c5e5569db9ccd46bf1eb03ec5fc4ad5822dc7bacbe3"]
+2026-12-06T21:17:20.029Z   alert Converted: Converted 1.00 USD₮ to 1,462.55 cNGN on Textile to pay a test payee (proof run). 0xe067c574d6ee5188c43d2e811738737ae52798f3af7b7f19c18473137bba1175
+2026-12-06T21:17:21.011Z 2 top-up for 1493113051 cNGN (had 493113051) {"ok":true,"converted":{"sold":"1000000","bought":"1462550522","tx":"0xe067c574d6ee5188c43d2e811738737ae52798f3af7b7f19c18473137bba1175"}}
+2026-12-06T21:17:22.639Z   verifyTx {"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}; cNGN 493113051 -> 1955663573; covers the need: true
+2026-12-06T21:17:23.216Z   reactor allowance left USDT 0
+2026-12-06T21:17:32.794Z 3 revoke status=revoked tx=0x27b9ec459b8cb77a2103d225b9dad45ff5ff6c11df9ec27891bf83a1eddaef05
+2026-12-06T21:17:34.868Z after: USDT -1018617 cNGN +1462550522 CELO 0

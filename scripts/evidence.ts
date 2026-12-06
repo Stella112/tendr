@@ -10,7 +10,11 @@ import type { Hex } from "viem";
 import { publicClient, verifyTag, attributionCode } from "@tendr/chain";
 
 const FILE = "docs/EVIDENCE.md";
-const pc = publicClient();
+const pc0 = publicClient();
+// forno sometimes answers "not found" for older txs and finds them a moment later (6 Dec); verifyTx turns that into null,
+// which would read as "untagged". So lookups retry before verifyTx sees them.
+const again = async <T>(f: () => Promise<T>) => { for (let i = 0; ; i++) { try { return await f(); } catch (e) { if (i >= 7) throw e; await new Promise((z) => setTimeout(z, 1500 * (i + 1))); } } };
+const pc = { ...pc0, getTransaction: (a: any) => again(() => pc0.getTransaction(a)), getTransactionReceipt: (a: any) => again(() => pc0.getTransactionReceipt(a)) } as typeof pc0;
 const ours = attributionCode();
 
 // Team wallets = every address derived from a key in .env. Keys are never printed.
@@ -41,10 +45,10 @@ for (const r of rows.values()) {
   let codes = "untagged"; let from = "";
   try {
     const tx = await pc.getTransaction({ hash: r.hash });
-    let t = null; for (let i = 0; i < 6 && !t?.codes?.length; i++) { t = await verifyTag(pc, r.hash).catch(() => null); if (!t?.codes?.length) await new Promise((z) => setTimeout(z, 2500)); }
+    const t = await verifyTag(pc, r.hash).catch(() => null);
     from = tx.from.toLowerCase();
     if (t?.codes?.length) codes = t.codes.join(",");
-    else if (r.prev && /celo_|altana/.test(r.prev)) codes = `${r.prev} (earlier run; re-check returned nothing)`;
+    else if (r.prev && /celo_|altana/.test(r.prev)) codes = `${r.prev.replace(/ \(earlier run; re-check returned nothing\)/g, "")} (earlier run; re-check returned nothing)`;
     if (t?.codes?.includes(ours)) counted++;
     // Relayed (Altana) txs are sent by the relay; the payer of a pay link is the signer of the transfer.
     const payer = r.role.startsWith("payer ") ? r.role.slice(6).toLowerCase() : from;

@@ -36,7 +36,7 @@ All three modes (Diaspora projects, Hire, Shop) stay in the product. Nothing was
 | C1 caps, allowlist, pause, revoke | yes | yes | Foundry + mainnet | no | real |
 | Diaspora: fund USD₮ → cNGN via Textile | yes | yes `0x0cd9ea1f…` | script | no (owner signs quote) | real |
 | Diaspora: stage claim, verifier signature, release | yes | yes `0x4c473297…`, `0xdcecc726…` | script | no | real |
-| Diaspora/all: automatic top-up / sweep by the agent (D54) | yes | sweep `0x1987a0dd…` (server's Converter, agent key, API-key quote); top-up refused by the key's daily cap, success not yet run | tests (17 + server) | Textile API key (set) | real |
+| Diaspora/all: automatic top-up / sweep by the agent (D54) | yes | top-up `0xe067c574…` and sweep `0x1987a0dd…` (server's Converter, agent key, API-key quotes); a too-small daily cap refused a top-up onchain (V25) | tests (17 + server) | Textile API key (set) | real |
 | Hire: pay links + receipts | yes | **no pay-link payment yet** | API tests | no | not yet on mainnet |
 | Hire: missed-payment alert | yes | n/a (offchain) | API tests | no | real logic |
 | Hire: repair wallet to approved garage | yes | yes `0xfcbacb47…` | script | no | real |
@@ -59,7 +59,7 @@ Blockers outside code: 0 independent users so far; no pay link paid on mainnet; 
 5. Diaspora stage: verifier signs, agent releases to the fixed contractor (mainnet `0x4c473297…`).
 6. Owner revokes in one tx; the next payment is refused (mainnet `0xf899433c…`).
 
-The ideal loop the reviewer described (remember → validate → convert → pay → reconcile → notify) is built end to end since D54. On mainnet the agent has converted (the leftover sweep `0x1987a0dd…`); a top-up just before a payment has tests but no mainnet run yet.
+The ideal loop the reviewer described (remember → validate → convert → pay → reconcile → notify) is built end to end since D54. On mainnet the agent has converted both ways (top-up `0xe067c574…`, sweep `0x1987a0dd…`); the top-up and the payment after it have run together in tests, not yet in one live run for a real owner.
 
 ## Autonomous execution (delegated Altana authority, no per-payment owner signature)
 
