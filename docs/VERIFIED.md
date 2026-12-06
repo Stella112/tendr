@@ -240,3 +240,10 @@ Altana wallet for XP (registered on the Keystore): `0xeE74ba886b522bC62415476B9A
 
 ### V22 Textile live levels for other currencies (2026-12-06, GET /v2/rfq/levels?chainId=42220, read only)
 USDT -> X on Celo, min sell 1 USDT for all; max sell right now: cNGN 25,669 USDT; wARS 17,051; IDRX 4,633; wBRL 10.14; wCOP 4.32; COPM, VGBP, VCHF, wMXN 0 (no liquidity). No Kenyan, Ghanaian, South African or CFA corridor on Textile (address book, V20).
+
+### V23 Agent session key can run a Textile swap from the owner's Altana wallet (2026-12-06, scripts/auto-swap-spike.ts)
+- Textile docs (fx-docs.textilecredit.com/api/v2/authentication.html, read 2026-12-06): with `Authorization: Bearer <key>` (scope `trades:write`) "leave takerProof out"; the proof is not checked. Without a key, a verified proof gives a ~12 h server-side grant bound to the caller (session or IP). Smart accounts verify by EIP-1271; EIP-7702 not mentioned. Approve the sell token to `quote.spender` with plain ERC-20 approve, "never to Permit2". Textile never broadcasts.
+- Mainnet, team test wallet 0xeE74…ef9A: throwaway session granted with only `USDT.approve(address,uint256)`, calls to the Celo reactor 0xa9AA…35b3 and vault executor 0x01b0…42e2, USDT spend cap 1.2/day, 1 h. Grant `0xeec86e7008264c9e984f593eb0bc00f83a2a3033d543f19162066ca0a11034bd`.
+- Quote rfq_qFISYHdRZGPQ29EX (TakerControl signed by the test owner key, standing in for an API key): 1 USDT -> 1463.263316 cNGN, approval.to = USDT, swap.to = reactor.
+- **Session-key swap CONFIRMED:** `0xb1ed4789ed4d1f0371e7634fa74f07890dd2b35fe2b98ebc160fb77b53b94af7`, submit HTTP 200, verifyTx codes `altana`, `celo_a31db52de193`. Wallet: -1.008342 USDT (1 + fee), +1463.263316 cNGN. Revoke `0x4317f24e50d7d21a0680faa3d399aed824350d8147bf225d43cfe5ca1d0ea272`.
+- Open: an automatic flow also needs the quote without the owner's signature, i.e. a Textile API key with `trades:write` (none in .env). cNGN->USDT by session not run (wallet lacked the 1,458.89 cNGN minimum; it now holds ~1,954 cNGN).
