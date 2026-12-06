@@ -27,7 +27,9 @@ import { STAGE_TYPES } from "./engine";
 import { progress, termsText, type Agreement } from "./agreements";
 import { ledgerEntries, periodStart, summarise, reportText } from "./ledger";
 import { checkCredit, checkRefund } from "./credit";
-import { checkReserves, surplus, type Reserve } from "./reserves";
+import { checkReserves, reservedFor, surplus, type Reserve } from "./reserves";
+import { Converter, liveDeps, sessionAllowsConversion } from "./convert";
+import { CELO_REACTOR } from "@tendr/textile";
 
 const fmtN = (v: bigint | string) => (Number(BigInt(v)) / 1e6).toLocaleString("en-NG", { maximumFractionDigits: 2 });
 const fmt = (v: bigint | string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") || "0"}`.replace(/\.0$/, ""); };
@@ -36,10 +38,12 @@ const lc = (a: string) => a.toLowerCase();
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const addr = (v: unknown, name: string): Address => { if (typeof v !== "string" || !isAddress(v)) throw new HttpError(400, `${name} is not a valid address`); return getAddress(v); };
 
-export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; understander?: Understander | null; passkey?: PasskeyAuth }) {
+export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; understander?: Understander | null; passkey?: PasskeyAuth ; converter?: Converter }) {
   const db = opts.db ?? openDb(process.env.DATABASE_PATH ?? "./data/tendr.sqlite");
   const pc = opts.pc ?? publicClient();
   const agent = opts.agent ?? new Agent(opts.master, opts.code, opts.c1, db);
+  const converter = opts.converter ?? new Converter(liveDeps({ db, pc, apiKey: opts.agent ? undefined : process.env.TEXTILE_API_KEY || undefined,
+    swap: (w, tx) => agent.swap(w, tx), alert: (o, k, r, t, tx) => alert(db, o, k, r, t, tx) }));
   const sessionFor = (w: string) => { const r = db.prepare("SELECT expiry, revoked FROM sessions WHERE wallet = ?").get(lc(w)) as any; return r ? { expiry: r.expiry, revoked: !!r.revoked } : null; };
   const engine = () => loadEngine(db, opts.c1, sessionFor);
   const app = Fastify({ logger: false, bodyLimit: 64 * 1024 });
@@ -234,9 +238,26 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     return checkReserves(await balanceOf(token, wallet), amount, rs, st, mandateId);
   }
 
-  async function settle(requestId: Hex) {
+  /** Automatic conversion before a payment (D54): buy the cNGN shortfall with USD₮ if the owner turned it on. */
+  async function topUp(owner: string, wallet: string, token: string, amount: bigint, mandateId: string | null, exceptStage: bigint, why: string) {
+    const keep = reservedFor(reservesOf(owner, token), unreleasedStages(owner, token) - exceptStage, mandateId);
+    return converter.topUp(owner, wallet as Address, token, amount + keep, why);
+  }
+
+  function settle(requestId: Hex) {
+    const e0 = engine(); const w = e0.mandates.get(e0.requests.get(requestId)!.mandateId)!.wallet;
+    return converter.serial(w, () => settleNow(requestId));
+  }
+  async function settleNow(requestId: Hex) {
     const e = engine();
     const r = e.requests.get(requestId)!; const m = e.mandates.get(r.mandateId)!;
+    const label0 = m.payees.get(lc(r.payee)) ?? r.payee;
+    const cv = await topUp(m.owner, m.wallet, m.token, r.amount, m.id, 0n, `to pay ${label0}`);
+    if (!cv.ok) {
+      r.state = "Blocked"; r.reason = `automatic conversion failed: ${cv.reason}`; saveRequest(db, r);
+      await alert(db, m.owner, "Blocked", requestId, `Blocked: ${fmt(r.amount)} ${sym(m.token)} to ${label0}. Reason: ${r.reason}.`);
+      return r2j(r);
+    }
     const rc = await reserveCheck(m.owner, m.wallet, m.token, r.amount, m.id);
     if (!rc.ok) {
       r.state = "Blocked"; r.reason = rc.reason; saveRequest(db, r);
@@ -288,12 +309,17 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     return releaseStage(p.id, idx);
   });
 
-  async function releaseStage(projectId: string, idx: number) {
+  function releaseStage(projectId: string, idx: number) {
+    return converter.serial(engine().projects.get(projectId)!.wallet, () => releaseStageNow(projectId, idx));
+  }
+  async function releaseStageNow(projectId: string, idx: number) {
     const e = engine(); const p = e.projects.get(projectId)!;
     const meta = db.prepare("SELECT name, owner, held FROM projects WHERE id = ?").get(projectId) as any;
     const st = db.prepare("SELECT signature FROM stages WHERE project_id = ? AND idx = ?").get(projectId, idx) as any;
     try { e.releasable(projectId, idx); } catch (x) { return { state: "Confirmed", note: (x as Error).message }; }
     const pt = db.prepare("SELECT token, wallet FROM projects WHERE id = ?").get(projectId) as any;
+    const cv = await topUp(meta.owner, pt.wallet, pt.token, p.stages[idx].amount, null, p.stages[idx].amount, `for ${meta.name} stage ${idx + 1}`);
+    if (!cv.ok) { await alert(db, meta.owner, "Blocked", `${projectId}:${idx}`, `${meta.name}: release of stage ${idx + 1} blocked: automatic conversion failed: ${cv.reason}.`); return { state: "Confirmed", note: cv.reason }; }
     const rc = await reserveCheck(meta.owner, pt.wallet, pt.token, p.stages[idx].amount, null, p.stages[idx].amount);
     if (!rc.ok) { await alert(db, meta.owner, "Blocked", `${projectId}:${idx}`, `${meta.name}: release of stage ${idx + 1} blocked: ${rc.reason}.`); return { state: "Confirmed", note: rc.reason }; }
     const out = await agent.release(p.wallet, p.c1ProjectId, idx, st.signature);
@@ -833,7 +859,30 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     app.register(fstatic, { root: resolve(opts.webDir) });
     app.setNotFoundHandler((req, reply) => req.url.startsWith("/api") ? reply.status(404).send({ error: "not found" }) : reply.sendFile("index.html"));
   }
-  return { app, db, engine, agent, releaseStage, settle, approve, setHold };
+  // ---- Automatic conversion status (D54) and the leftover sweep ----
+  app.get("/api/owner/:wallet/conversion", async (req: any) => {
+    const w = addr(req.params.wallet, "wallet");
+    const al = async (t: Address) => BigInt(await (pc as any).readContract({ address: t, abi: erc20Abi, functionName: "allowance", args: [w, CELO_REACTOR] })).toString();
+    let usdtAllowance = "0", cngnAllowance = "0";
+    try { [usdtAllowance, cngnAllowance] = [await al(TOKENS.USDT), await al(TOKENS.cNGN)]; } catch { /* shown as 0 */ }
+    return { serverReady: converter.enabled, sessionAllows: sessionAllowsConversion(db, w), usdtAllowance, cngnAllowance, reactor: CELO_REACTOR };
+  });
+  /** Sell left-over cNGN (above reserves, unreleased stages and payments waiting) back to USD₮. Run from start.ts. */
+  async function sweepAll(now = Math.floor(Date.now() / 1000)) {
+    const out: { wallet: string; result: unknown }[] = [];
+    for (const s of db.prepare("SELECT wallet FROM sessions WHERE revoked = 0 AND expiry > ?").all(now + 300) as any[]) {
+      const w = s.wallet as string; const t = lc(TOKENS.cNGN);
+      const waiting = (db.prepare("SELECT r.amount FROM requests r JOIN mandates m ON m.id = r.mandate_id WHERE m.wallet = ? AND r.state IN ('PendingApproval','Approved')").all(w) as any[])
+        .reduce((a, x) => a + BigInt(x.amount), 0n);
+      const keep = reservedFor(reservesOf(w, t), unreleasedStages(w, t), null) + waiting;
+      const result = await converter.serial(w, () => converter.sweep(w, w as Address, keep, now)).catch((e) => ({ ok: false, reason: (e as Error).message }));
+      if (result && (result as any).ok === false) db.prepare("INSERT INTO events (at, owner, kind, ref, detail, tx_hash) VALUES (?, ?, 'ConvertFailed', ?, ?, NULL)").run(now, w, w, String((result as any).reason).slice(0, 300));
+      out.push({ wallet: w, result });
+    }
+    return out;
+  }
+
+  return { app, db, engine, agent, releaseStage, settle, approve, setHold, converter, sweepAll };
 }
 
 /** Periodic checks: missed expected payments, keys expiring within 48 h. */

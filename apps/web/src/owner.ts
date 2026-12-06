@@ -89,16 +89,41 @@ function agentSigner(address: Address, publicKey: Hex) {
   return { type: "privateKey" as const, address, publicKey, signDigest: async () => { throw new Error("the agent signs on the server"); } };
 }
 
+/** Textile FX reactor on Celo (V8, V25): the only spender Textile quotes ask to approve; swaps go to it. */
+export const TEXTILE_REACTOR = "0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3" as const;
+
+/**
+ * Automatic conversion limit (D54): the owner approves the Textile reactor for at most `usd` USD₮ and the naira
+ * equivalent of cNGN (at up to ₦2,000 per $1, a cushion over today's ~₦1,460). The allowance is the onchain cap
+ * on what the agent can ever convert; 0 turns conversion off. One owner-signed transaction.
+ */
+export async function setConversionLimit(usd: number) {
+  const { c } = await ctx();
+  const u = BigInt(Math.round(usd * 1e6)); const n = BigInt(Math.round(usd * 2000)) * 1_000_000n;
+  return exec([
+    { to: c.tokens.USDT, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [TEXTILE_REACTOR, u] }) },
+    { to: c.tokens.cNGN, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [TEXTILE_REACTOR, n] }) },
+  ]);
+}
+
 /** The agent's daily network-fee allowance in CELO, enforced onchain by the session (Altana default is 1 CELO). */
 export const AGENT_FEE_CAP_CELO = 5;
 const AGENT_FEE_CAP = BigInt(AGENT_FEE_CAP_CELO) * 10n ** 18n;
 
-export async function grantAgent(days: number) {
+/**
+ * Agent key (D54, V25): may call only C1.pay, C1.releaseStage and the Textile reactor. Fees in USD₮ (about 40x cheaper
+ * than CELO on 6 Dec) or CELO. Onchain daily caps: `dailyUsd` USD₮ (conversions pulled by the reactor and fees both
+ * count, V25) and AGENT_FEE_CAP_CELO CELO for fees. Altana periods are UTC days: they reset at 1 AM WAT.
+ */
+export async function grantAgent(days: number, dailyUsd: number) {
   const { client, signer, wallet, c } = await ctx();
   const k = await api(`/api/agent-key/${wallet.address}`);
+  const usdtFirst = (await ownerFeeToken(wallet.address, c)) === c.tokens.USDT;
   const res = await client.grantSession({ wallet, signer, sessionSigner: agentSigner(k.sessionAddress, k.sessionPublicKey) as never,
-    expiry: Math.floor(Date.now() / 1000) + days * 86400, register: false, feeToken: NATIVE_TOKEN, feeSpendLimit: AGENT_FEE_CAP,
-    permissions: { calls: [{ to: c.c1, signature: "pay(uint256,address,uint256,bytes32)" }, { to: c.c1, signature: "releaseStage(uint256,uint256,bytes)" }], spend: [] } });
+    expiry: Math.floor(Date.now() / 1000) + days * 86400, register: false,
+    feeToken: usdtFirst ? [c.tokens.USDT, NATIVE_TOKEN] : [NATIVE_TOKEN, c.tokens.USDT], feeSpendLimit: AGENT_FEE_CAP,
+    permissions: { calls: [{ to: c.c1, signature: "pay(uint256,address,uint256,bytes32)" }, { to: c.c1, signature: "releaseStage(uint256,uint256,bytes)" }, { to: TEXTILE_REACTOR }],
+      spend: [{ token: c.tokens.USDT, limit: BigInt(Math.round(dailyUsd * 1e6)), period: "day" }] } });
   if (res.status !== "granted") throw new Error(`grant failed: ${JSON.stringify(res.legs)}`);
   const tx = res.legs?.[0]?.transactionHash;
   await api("/api/sessions", await ownerSigned("register-session", { serialized: serializeSession(res), txHash: tx }));

@@ -50,18 +50,21 @@ type Fetch = typeof fetch;
 /** Firm quote, sell exact USDT for cNGN (or any listed pair). Throws on no_quote or HTTP error. */
 export async function requestQuote(p: {
   chainId: number; sellToken: Address; buyToken: Address; sellAmount: bigint; taker: Address;
-  sign: TypedDataSigner; fetchImpl?: Fetch; maxTakerPays: bigint;
+  /** Keyless: the taker signs a TakerControl proof. With a partner key (trades:write) no proof is sent (V25). */
+  sign?: TypedDataSigner; apiKey?: string; fetchImpl?: Fetch; maxTakerPays: bigint;
 }): Promise<FirmQuote> {
   if (p.sellAmount < MIN_SELL_USDT) throw new Error(`sellAmount below Textile minimum ${MIN_SELL_USDT}`);
+  if (!p.apiKey && !p.sign) throw new Error("a Textile quote needs an API key or the taker's signature");
   const f = p.fetchImpl ?? fetch;
-  const proof = await takerProof(p.taker, p.chainId, p.sign);
+  const proof = p.apiKey ? undefined : await takerProof(p.taker, p.chainId, p.sign!);
+  // includeAttribution stays off: our own ERC-8021 tag (added by the Altana client) is the only one.
   const res = await f(`${TEXTILE_API}/rfq/request`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: p.apiKey ? { "content-type": "application/json", authorization: `Bearer ${p.apiKey}` } : { "content-type": "application/json" },
     signal: AbortSignal.timeout(75_000),
     body: JSON.stringify({
       chainId: p.chainId, sellToken: p.sellToken, buyToken: p.buyToken,
-      sellAmount: p.sellAmount.toString(), taker: p.taker, takerProof: proof,
+      sellAmount: p.sellAmount.toString(), taker: p.taker, ...(proof ? { takerProof: proof } : {}),
     }),
   });
   const body = (await res.json().catch(() => null)) as any;
@@ -97,4 +100,20 @@ export async function submitTx(rfqId: string, claimToken: string, txHash: Hex, f
     body: JSON.stringify({ txHash }),
   });
   return r.status;
+}
+
+export type Levels = { minSell: bigint; maxSell: bigint; levels: { sell: bigint; buy: bigint }[] };
+
+/** Indicative price levels for one pair (GET /v2/rfq/levels, V22). Used to size a trade and to sanity-check a firm quote. */
+export async function fetchLevels(p: { chainId: number; sellToken: Address; buyToken: Address; apiKey?: string; fetchImpl?: Fetch }): Promise<Levels> {
+  const f = p.fetchImpl ?? fetch;
+  const res = await f(`${TEXTILE_API}/rfq/levels?chainId=${p.chainId}&sellToken=${p.sellToken}&buyToken=${p.buyToken}`, {
+    headers: p.apiKey ? { authorization: `Bearer ${p.apiKey}` } : {}, signal: AbortSignal.timeout(20_000),
+  });
+  const body = (await res.json().catch(() => null)) as any;
+  if (!res.ok) throw new TextileError(`Textile levels HTTP ${res.status}`, res.status, body);
+  const pair = (body?.data?.pairs ?? []).find((x: any) => x.sellToken?.toLowerCase() === p.sellToken.toLowerCase() && x.buyToken?.toLowerCase() === p.buyToken.toLowerCase());
+  if (!pair?.levels?.length) throw new TextileError("Textile has no price for this pair right now", res.status, body);
+  return { minSell: BigInt(pair.minSellAmount), maxSell: BigInt(pair.maxSellAmount),
+    levels: pair.levels.map((l: any) => ({ sell: BigInt(l.sellAmount), buy: BigInt(l.buyAmount) })) };
 }

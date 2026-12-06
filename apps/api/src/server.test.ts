@@ -9,7 +9,7 @@ const owner = privateKeyToAccount(generatePrivateKey());
 const operator = privateKeyToAccount(generatePrivateKey());
 const garage = "0x207E55dD33425f49EDcF15BF39f9336dc59dD446";
 
-function setup(payOk = true, reader: any = null, understander: any = null, dbIn?: ReturnType<typeof openDb>) {
+function setup(payOk = true, reader: any = null, understander: any = null, dbIn?: ReturnType<typeof openDb>, converter?: any) {
   const db = dbIn ?? openDb(":memory:");
   const calls: string[] = [];
   const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001", sessionPublicKey: () => "0x04",
@@ -17,7 +17,7 @@ function setup(payOk = true, reader: any = null, understander: any = null, dbIn?
     release: async () => ({ ok: true, txHash: `0x${"cd".repeat(32)}` }) };
   const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "balanceOf" ? 250_000_000n : functionName === "mandates"
     ? [owner.address, "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f", 150_000_000n, 250_000_000n, 604800n, 9_999_999_999n, 0n, 0n, false, false] : true };
-  const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent, reader, understander });
+  const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent, reader, understander, converter });
   db.prepare("INSERT OR IGNORE INTO sessions (wallet, key_address, serialized, expiry) VALUES (?,?,?,?)").run(owner.address.toLowerCase(), "0x01", "{}", 9_999_999_999);
   return { ...s, calls };
 }
@@ -48,6 +48,20 @@ describe("api", () => {
     expect(calls).toEqual(["pay"]);
     const kinds = (db.prepare("SELECT kind FROM events").all() as any[]).map((e) => e.kind);
     expect(kinds).toEqual(["Paid", "Blocked"]);
+  });
+  it("automatic conversion (D54): tops up before paying; a failed conversion blocks and pays nothing", async () => {
+    const asks: any[] = []; let fail = true;
+    const conv = { enabled: true, serial: (_w: string, f: () => Promise<unknown>) => f(),
+      topUp: async (...a: any[]) => { asks.push(a); return fail ? { ok: false, reason: "not enough USD₮ to convert: needs about 1.00 USD₮, the wallet has 0.20" } : { ok: true }; } };
+    const { app, calls } = setup(true, null, null, undefined, conv);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await signed(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "vehicle", label: "Toyota repairs", approvalThreshold: "120000000", payees: [{ address: garage, label: "Mama Bisi Garage" }] }) });
+    const r1 = await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "100000000", nonce: "a" }) });
+    expect(r1.json()).toMatchObject({ state: "Blocked", reason: expect.stringMatching(/^automatic conversion failed: not enough USD₮/) });
+    expect(calls).toEqual([]);
+    expect(asks[0]).toEqual([owner.address.toLowerCase(), owner.address.toLowerCase(), "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f", 100_000_000n, "to pay Mama Bisi Garage"]);
+    fail = false;
+    const r2 = await app.inject({ method: "POST", url: "/api/requests", payload: await signed(operator, "request-payment", { mandateId: "m_1", payee: garage, amount: "100000000", nonce: "b" }) });
+    expect(r2.json().state).toBe("Paid"); expect(calls).toEqual(["pay"]);
   });
   it("refuses a mandate owned by another wallet", async () => {
     const { app } = setup();

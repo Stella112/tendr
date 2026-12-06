@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkQuote, CELO_REACTOR, requestQuote, type FirmQuote } from "./index";
+import { checkQuote, CELO_REACTOR, fetchLevels, requestQuote, type FirmQuote } from "./index";
 
 const base = (): FirmQuote => ({
   rfqId: "rfq_x", claimToken: "rfqc_x", sellAmount: 1_000_000n, buyAmount: 1_447_000_000n, feeAmount: 199n,
@@ -33,6 +33,16 @@ describe("requestQuote", () => {
     const f = (async () => new Response(JSON.stringify({ error: { code: "unauthorized", details: { reason: "proof_of_control_stale" } } }), { status: 401 })) as never;
     await expect(requestQuote({ ...args, sellAmount: 1_000_000n, fetchImpl: f })).rejects.toThrow(/401.*proof_of_control_stale/);
   });
+  it("with an API key sends a Bearer header and no takerProof", async () => {
+    let seen: any;
+    const f = (async (_u: string, init: any) => { seen = init; return new Response(JSON.stringify({ data: { status: "no_quote", reason: "x" } }), { status: 200 }); }) as never;
+    await expect(requestQuote({ ...args, sign: undefined, apiKey: "tx_live_test", sellAmount: 1_000_000n, fetchImpl: f })).rejects.toThrow();
+    expect(seen.headers.authorization).toBe("Bearer tx_live_test");
+    expect(JSON.parse(seen.body).takerProof).toBeUndefined();
+  });
+  it("refuses with neither a key nor a signer", async () => {
+    await expect(requestQuote({ ...args, sign: undefined, sellAmount: 1_000_000n })).rejects.toThrow(/API key or the taker/);
+  });
   it("parses an ISO expiresAt into ms", async () => {
     const exp = new Date(Date.now() + 40_000).toISOString();
     const f = (async () => new Response(JSON.stringify({ data: { status: "quoted", rfqId: "r", claimToken: "c",
@@ -40,5 +50,14 @@ describe("requestQuote", () => {
       transactions: { approval: base().approval, swap: base().swap } } }), { status: 200 })) as never;
     const q = await requestQuote({ ...args, sellAmount: 1_000_000n, fetchImpl: f });
     expect(q.expiresAt).toBe(Date.parse(exp));
+  });
+});
+
+describe("fetchLevels", () => {
+  it("reads the minimum and levels for the pair", async () => {
+    const f = (async () => new Response(JSON.stringify({ data: { pairs: [{ sellToken: "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f", buyToken: "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e",
+      minSellAmount: "1461126000", maxSellAmount: "9", levels: [{ sellAmount: "1461126000", buyAmount: "998765" }] }] } }), { status: 200 })) as never;
+    const l = await fetchLevels({ chainId: 42220, sellToken: "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f", buyToken: "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e", fetchImpl: f });
+    expect(l.minSell).toBe(1461126000n); expect(l.levels[0].buy).toBe(998765n);
   });
 });

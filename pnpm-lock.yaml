@@ -66,6 +66,9 @@ importers:
       '@tendr/chain':
         specifier: workspace:*
         version: link:../../packages/chain
+      '@tendr/textile':
+        specifier: workspace:*
+        version: link:../../packages/textile
       dotenv:
         specifier: 18.0.10
         version: 18.0.10

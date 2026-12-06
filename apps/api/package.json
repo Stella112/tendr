@@ -13,6 +13,7 @@
     "@fastify/static": "11.0.0",
     "@tendr/altana": "workspace:*",
     "@tendr/chain": "workspace:*",
+    "@tendr/textile": "workspace:*",
     "dotenv": "18.0.10",
     "fastify": "5.12.8",
     "grammy": "1.48.0",

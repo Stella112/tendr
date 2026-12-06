@@ -43,11 +43,11 @@ export type ExecOutcome =
   | { ok: false; code: string; message: string; txHash?: Hex; statusCode?: number };
 
 /** Runs calls under a session or as admin; never throws, so every rejection can be logged. */
-export async function run(client: AltanaClient, args: { session: Session } | { wallet: Wallet; ownerKey: Hex }, calls: { to: Address; data: Hex; value?: bigint }[]): Promise<ExecOutcome> {
+export async function run(client: AltanaClient, args: { session: Session } | { wallet: Wallet; ownerKey: Hex }, calls: { to: Address; data: Hex; value?: bigint }[], feeToken: Address = NATIVE_TOKEN): Promise<ExecOutcome> {
   try {
     const r = "session" in args
-      ? await client.execute({ session: args.session, calls, feeToken: NATIVE_TOKEN })
-      : await client.execute({ wallet: args.wallet, signer: signerFromPrivateKey(args.ownerKey), calls, feeToken: NATIVE_TOKEN });
+      ? await client.execute({ session: args.session, calls, feeToken })
+      : await client.execute({ wallet: args.wallet, signer: signerFromPrivateKey(args.ownerKey), calls, feeToken });
     if (r.status === "CONFIRMED" && r.transactionHash) return { ok: true, txHash: r.transactionHash, statusCode: r.statusCode };
     return { ok: false, code: `relay_${r.status}`, message: `relay status ${r.status}`, txHash: r.transactionHash, statusCode: r.statusCode };
   } catch (e) {

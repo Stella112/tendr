@@ -59,3 +59,11 @@
 - Agent sessions are granted with `feeSpendLimit` 5 CELO/day (Altana default 1 CELO/day allowed only ~5 to 7 agent payments). Worst case if the agent key leaks: 5 CELO/day in fees, no cNGN outside C1's limits. Older sessions keep 1 CELO until re-granted.
 - When the relay returns `spend_limit_exceeded` the request becomes Failed with a plain reason; nothing is paid.
 - Mandate page reads C1 period data onchain and shows usage and the next reset in WAT. Caps and payees change in C1 without a new session.
+
+## D54 Automatic conversion by the agent (6 Dec 2026, Maris: "the changing should be automatic and the agent changes the leftover cngn to usdt", "Yes, build it")
+- Top-up: before a payment or stage release, if cNGN < payment + money that must be kept (reserves, unreleased stages), the agent sells just enough USD₮ (shortfall + 1.5%, at least Textile's minimum) on Textile, then pays. If conversion fails the payment is Blocked with the reason; nothing is paid.
+- Sweep: every 10 min the server checks each wallet with an active key, at most once per 6 h per wallet: cNGN above reserves + unreleased stages + payments waiting is sold to USD₮.
+- Onchain limits: (1) the owner's ERC-20 allowance to the Textile reactor = total conversion limit, set and cleared by the owner in Wallet (one tx); (2) the agent key's daily USD₮ cap (conversions and fees count, V25); (3) the key may call only C1 and the reactor; the reactor fills only Textile-signed quotes. Server checks: checkQuote, and the firm quote must be within 2% of Textile's own level.
+- The agent never gets `approve`: Altana does not document whether spend caps count approvals, so the owner approves the reactor once instead.
+- Fees: new agent keys pay relay fees in USD₮ when allowed (falls back to CELO only when the USD₮ attempt was refused before sending); grants pay in USD₮ when the owner holds 0.05 USD₮ (0.0188 USDT vs 0.73 CELO quoted).
+- Older keys (before this change) cannot convert; the app says to grant again. Funding from the build wallet to the test owner (0.07 USDT) was team test money for fees.

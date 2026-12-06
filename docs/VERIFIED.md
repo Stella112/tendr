@@ -252,3 +252,15 @@ USDT -> X on Celo, min sell 1 USDT for all; max sell right now: cNGN 25,669 USDT
 - Script `scripts/session-limits-spike.ts`, log `docs/evidence-session-limits.log`. Test owner 0xeE74…ef9A, only call allowed `USDT.approve(vault executor, 0)` (moves no money).
 - Session granted `0x2742f51192bd06d7af0a81546b733e50baffbd2734e3a4e3b0813b49b8f54656` with a 150 s expiry; used before expiry `0x7a5dbd92be4720ba9605f46e6c4bc375adc2521aa64bad102f23d3fa069ddc7a` (both mined, status success); 30 s after expiry (block time 1796589502 > 1796589473) the relay refused it: `session_expired`. No revoke was sent.
 - Fee cap (feeSpendLimit 1 wei CELO): NOT RUN. The grant was refused with "quote has asset deficits": the wallet had 0.154 CELO left. SDK source (sessions.d.ts) says feeSpendLimit is a daily spend cap per fee token in the session's permissions; errors.js maps `ExceededSpendLimit` 0x9054c912 to `spend_limit_exceeded`. Unverified on mainnet.
+
+## V25 Automatic conversion with a Textile API key and the agent session (6 Dec 2026)
+- Textile docs (fx-docs.textilecredit.com/api/v2/authentication.html, rfq.html, errors.html, read 6 Dec): with `Authorization: Bearer tx_live_…` leave `takerProof` out; any taker with enough sell-token balance; `includeAttribution` is opt-in, default off (we leave it off, our tag is the only one); 60 requests/min and 4 outstanding RFQs per key; send `transactions.swap` from the taker; the approval is a plain ERC-20 approve to the quote's spender.
+- Keyed quote, read-only (6 Dec 20:5x): HTTP 200 `quoted`, approval decoded = `approve(0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3 /*reactor*/, sellAmount)`, swap.to = reactor. Levels: cNGN->USDT minimum 1,461.126 cNGN (~0.999 USDT); USDT->cNGN minimum 1.00 USDT.
+- Altana grant fee quotes (quoteGrantSession, no tx): agent key with C1 calls only 0.3355 CELO; with C1 + reactor 0.7296 CELO; the same paid in USD₮ 0.018781 USDT. feeSpendLimit does not change the fee.
+- Mainnet run `scripts/v25-auto-convert.ts`, log `docs/evidence-auto-convert.log`, using the server's own `Converter` and `Agent`:
+  - owner conversion limit (reactor allowance 1.00 USDT + 1,461.48 cNGN) `0xdcc9da55…`, fee in USDT;
+  - agent key grant (C1 pay/release + reactor; USDT spend cap 0.10/day; fees USDT or CELO) `0xb056a4b8…`, fee in USDT (CELO balance unchanged);
+  - **sweep by the agent key: 1,461.484 cNGN -> 0.998473 USDT `0x1987a0dd2466b7f9c73c1d20c268cb2e12ea3d5d15f1e8858d00e6f42ac1c107`, verifyTx `altana`, `celo_a31db52de193`, relay fee ~0.0075 USDT, no CELO spent.** A second sweep at once: skipped ("swept recently");
+  - top-up 1.00 USDT -> cNGN refused before sending with `spend_limit_exceeded`: the session's USDT cap (0.10/day) counts what the reactor pulls, not only fees. So the session's daily USD₮ cap is a second onchain limit on conversions;
+  - revoke `0x527fbdcb…`, fee in USDT. Net for the run: +0.974578 USDT, -1,461.484 cNGN, 0 CELO (every fee paid in USDT).
+- Not yet shown on mainnet: a successful USD₮ -> cNGN top-up by the agent key (wallet left with 0.974 USDT, needs ~1.02).

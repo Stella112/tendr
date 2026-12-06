@@ -25,7 +25,7 @@ All three modes (Diaspora projects, Hire, Shop) stay in the product. Nothing was
 | 9 | Textile settlement to an independent recipient | **Not done** | Textile swaps are mainnet and tagged (`0x0cd9ea1f…`, `0x2cf2da06…`, `0xb1ed4789…`), but every cNGN recipient so far is a team test wallet. Needs a real user (a contractor, garage or supplier outside the team). |
 | 10 | Gas sponsorship shown as builder contribution | **No sponsorship exists** | Owners pay their own fees (CELO, or USD₮ after setup: `0x81cffd85…`). tendr pays no user's gas (D50), so there is nothing to disclose as sponsored. |
 | 11 | Guardian memory, reminders, autonomous actions | **Built, tested; live server check** | 23 reminder tests + the Guardian Memory server test (restart, fires once, owner-only delete). Reminders never move money: "pay X on Friday" is refused and turned into a reminder. Autonomous payments are the agent paying inside C1 limits after an operator request or owner approval (mainnet hashes in #4). No Telegram reminder has been received by a real owner yet. |
-| 12 | MiniPay, stablecoin fees, multi-currency | **Partial** | Stablecoin fees: mainnet (USD₮ fee, `0x81cffd85…`); the one-off wallet setup still needs ~11 CELO (Altana KeyStore). MiniPay: detection and auto-connect are coded, never tested inside MiniPay on a phone. Multi-currency: payments are cNGN only; other currencies are display-only Textile rates (D52). |
+| 12 | MiniPay, stablecoin fees, multi-currency | **Partial** | Stablecoin fees: mainnet for the owner (`0x81cffd85…`) and, since D54, for the agent key (grant `0xb056a4b8…` and swap `0x1987a0dd…` paid in USD₮, no CELO); the one-off wallet setup still needs ~11 CELO (Altana KeyStore). MiniPay: detection and auto-connect are coded, never tested inside MiniPay on a phone. Multi-currency: payments are cNGN only; other currencies are display-only Textile rates (D52). |
 
 ### Feature audit by mode
 
@@ -36,7 +36,7 @@ All three modes (Diaspora projects, Hire, Shop) stay in the product. Nothing was
 | C1 caps, allowlist, pause, revoke | yes | yes | Foundry + mainnet | no | real |
 | Diaspora: fund USD₮ → cNGN via Textile | yes | yes `0x0cd9ea1f…` | script | no (owner signs quote) | real |
 | Diaspora: stage claim, verifier signature, release | yes | yes `0x4c473297…`, `0xdcecc726…` | script | no | real |
-| Diaspora: automatic top-up / sweep by the agent | spike only | session swap `0xb1ed4789…` | no | **Textile API key** | real swap; automation not built |
+| Diaspora/all: automatic top-up / sweep by the agent (D54) | yes | sweep `0x1987a0dd…` (server's Converter, agent key, API-key quote); top-up refused by the key's daily cap, success not yet run | tests (17 + server) | Textile API key (set) | real |
 | Hire: pay links + receipts | yes | **no pay-link payment yet** | API tests | no | not yet on mainnet |
 | Hire: missed-payment alert | yes | n/a (offchain) | API tests | no | real logic |
 | Hire: repair wallet to approved garage | yes | yes `0xfcbacb47…` | script | no | real |
@@ -59,7 +59,7 @@ Blockers outside code: 0 independent users so far; no pay link paid on mainnet; 
 5. Diaspora stage: verifier signs, agent releases to the fixed contractor (mainnet `0x4c473297…`).
 6. Owner revokes in one tx; the next payment is refused (mainnet `0xf899433c…`).
 
-The ideal loop the reviewer described (remember → validate → convert → pay → reconcile → notify) runs today except the automatic conversion step, which needs the Textile API key; the conversion is shown as an owner-signed swap instead.
+The ideal loop the reviewer described (remember → validate → convert → pay → reconcile → notify) is built end to end since D54. On mainnet the agent has converted (the leftover sweep `0x1987a0dd…`); a top-up just before a payment has tests but no mainnet run yet.
 
 ## Autonomous execution (delegated Altana authority, no per-payment owner signature)
 

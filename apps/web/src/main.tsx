@@ -4,7 +4,7 @@ import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
 import { api, balanceOf, config, connectFundingWallet, fundingWallet, hasInjectedWallet, isMiniPay, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
 import { Landing } from "./landing";
-import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, AGENT_FEE_CAP_CELO, payRefund, sendToOwnWallet, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
+import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, AGENT_FEE_CAP_CELO, payRefund, setConversionLimit, sendToOwnWallet, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/Stella112/tendr/issues/new";
 
@@ -642,13 +642,33 @@ function ComingUp({ wallet }: { wallet: string }) {
 }
 
 function AgentKey({ data }: { data: ReturnType<typeof useOwnerData> }) {
-  const g = useAction<string | undefined>(); const s = data.d?.o.session;
+  const g = useAction<string | undefined>(); const s = data.d?.o.session; const [daily, setDaily] = useState("50");
   return <div className="card"><h2 style={{ marginTop: 0 }}>Agent permission</h2>
     {s && !s.revoked ? <p>Active until <b>{new Date(s.expiry * 1000).toLocaleString()}</b>. It can only pay through tendr's rules: approved payees, your caps, stages your verifier signed.</p> : <p className="mut">{s?.revoked ? "Switched off." : "Not given yet."} The agent can only call tendr's payment contract, never move your money directly.</p>}
-    {(!s || s.revoked) && <button disabled={g.busy} onClick={() => g.run(() => grantAgent(7).then((t) => { data.reload(); return t; }))}>{g.busy ? "Granting…" : "Grant agent key (7 days)"}</button>}
+    {(!s || s.revoked) && <><label>Most USD₮ the agent may use per day (conversions and fees)<input inputMode="decimal" value={daily} onChange={(e) => setDaily(e.target.value)} /></label>
+      <button disabled={g.busy || !(Number(daily) > 0)} onClick={() => g.run(() => grantAgent(7, Number(daily)).then((t) => { data.reload(); return t; }))}>{g.busy ? "Granting…" : "Grant agent key (7 days)"}</button></>}
     {s && !s.revoked && <button className="danger" disabled={g.busy} onClick={() => g.run(() => revokeAgent().then((t) => { data.reload(); return t; }))}>{g.busy ? "Revoking…" : "Revoke agent key (one transaction)"}</button>}
-    <p className="mut">Limits checked onchain: the agent can call only tendr's payment contract, and can spend at most {AGENT_FEE_CAP_CELO} CELO a day on network fees from your wallet (resets 1 AM WAT). Changing a mandate's caps or payees happens in the contract and keeps this key; giving the agent new kinds of action needs a new key. Keys given before 6 Dec have a 1 CELO daily fee limit: revoke and grant again to raise it.</p>
+    <p className="mut">Limits checked onchain: the agent can call only tendr's payment contract and Textile's swap contract. Each day it can use at most the USD₮ you set (dollars it converts and its network fees both count) and {AGENT_FEE_CAP_CELO} CELO in fees; both reset at 1 AM WAT. It pays fees in USD₮ when it can, which is much cheaper than CELO. Changing a mandate's caps or payees happens in the contract and keeps this key; changing the daily limit or giving the agent new kinds of action needs a new key (revoke, then grant). Keys given before 6 Dec, 11 PM, cannot convert and pay fees only in CELO: grant again to update.</p>
     {g.res && <Ok>Done. <Tx h={g.res} /></Ok>}<Err m={g.err} /></div>;
+}
+
+function AutoConvert({ wallet, keyActive }: { wallet: Address; keyActive: boolean }) {
+  const a = useAction<string>(); const [usd, setUsd] = useState("20");
+  const { d, err } = useLoad(() => api(`/api/owner/${wallet}/conversion`), [wallet, a.res]);
+  const on = d && (BigInt(d.usdtAllowance) > 0n || BigInt(d.cngnAllowance) > 0n);
+  return <div className="card"><h2 style={{ marginTop: 0 }}>Automatic conversion</h2>
+    <p className="mut">Keep dollars (USD₮). When a payment or project stage needs naira, the agent changes just enough USD₮ to cNGN on Textile first. Naira left over beyond your reserves, unreleased stages and waiting payments is changed back to USD₮ (checked every few hours). Every conversion is alerted with its transaction.</p>
+    {d && <>
+      <div className="row"><span>Dollars it may still convert</span><b>${fmt(d.usdtAllowance)}</b></div>
+      <div className="row"><span>Naira it may still convert back</span><b>₦{fmt(d.cngnAllowance)}</b></div>
+      {!d.serverReady && <p className="mut">Not available on this server yet.</p>}
+      {d.serverReady && keyActive && !d.sessionAllows && <p className="mut">Your agent key was given before conversion existed. Revoke it and grant it again (below) so the agent can convert.</p>}
+      {d.serverReady && !keyActive && <p className="mut">Grant the agent key (below) to use this.</p>}
+      <label>Most the agent may convert in total (USD₮)<input inputMode="decimal" value={usd} onChange={(e) => setUsd(e.target.value)} /></label>
+      <button disabled={a.busy || !(Number(usd) > 0)} onClick={() => a.run(() => setConversionLimit(Number(usd)))}>{a.busy ? "Signing…" : on ? `Set the limit to $${usd}` : `Turn on, up to $${usd}`}</button>
+      {on && <button className="secondary" disabled={a.busy} onClick={() => a.run(() => setConversionLimit(0))}>Turn off</button>}
+      <p className="mut">The limit is checked onchain: it is an allowance from your wallet to Textile's swap contract, used up as the agent converts. The agent only uses Textile's quotes and refuses one more than 2% worse than Textile's own listed price.</p></>}
+    {a.res && <Ok>Done. <Tx h={a.res} /></Ok>}<Err m={err || a.err} /></div>;
 }
 
 function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
@@ -658,12 +678,13 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
       <div className="row"><span>Naira (cNGN)</span><b>₦{d ? fmt(d.cngn) : "…"}</b></div>
       <div className="row"><span>Dollars (USD₮)</span><b>${d ? fmt(d.usdt) : "…"}</b></div>
       <div className="row"><span>CELO (first-time setup fee)</span><b>{d ? fmt(d.celo, 18).slice(0, 6) : "…"}</b></div>
-      <p className="mut">Your own actions pay fees in USD₮ when this wallet holds a little (about $0.003 each). Agent payments still pay their fee in CELO.</p></div>
+      <p className="mut">Your own actions pay fees in USD₮ when this wallet holds a little (about $0.003 each). The agent pays its fees in USD₮ too when its key allows it.</p></div>
     <OwnWallet acct={acct!.address} usdt={d?.usdt} reload={data.reload} />
     {d?.alloc?.filter((t: any) => t.symbol === "cNGN").map((t: any) => <div key={t.symbol} className="card"><h2 style={{ marginTop: 0 }}>Where your naira is</h2>
       {t.reserves.map((r: any) => <div key={r.name} className="row"><span>{r.name}</span><span>₦{fmt(r.amount)}</span></div>)}
       {t.stageMoney !== "0" && <div className="row"><span>Unreleased project stages</span><span>₦{fmt(t.stageMoney)}</span></div>}
       <div className="row"><span>Free to use</span><b>₦{t.surplus === null ? "?" : fmt(t.surplus)}</b></div></div>)}
+    <AutoConvert wallet={acct!.address} keyActive={!!d?.o?.session && !d.o.session.revoked} />
     <a className="tile" href="#/fund"><span className="ic">💱</span><span className="grow"><b>Dollars → naira</b><span className="mut">Convert USD₮ to cNGN on Textile FX</span></span><span className="chev">›</span></a>
     <a className="tile" href="#/reserves"><span className="ic">🔁</span><span className="grow"><b>Naira → dollars, and protected money</b><span className="mut">Convert surplus back to USD₮. Set reserves.</span></span><span className="chev">›</span></a>
     <AgentKey data={data} />

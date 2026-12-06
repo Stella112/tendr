@@ -1,0 +1,18 @@
+2026-12-06T20:59:20.150Z wallet 0xeE74ba886b522bC62415476B9A9B3363C925ef9A USDT 23189 cNGN 1954597051 CELO 153979962128071057
+2026-12-06T20:59:21.872Z Textile minimum cNGN sell 1461126000 (~998833 USDT units at the first level)
+2026-12-06T20:59:29.648Z 1 owner limit tx status=CONFIRMED tx=0x5d621de70015baf712e72f4695c228d7b4b59a8c87cd9a55d38b2bf862cbadf1
+2026-12-06T21:02:31.820Z ---- run 2 (USD₮ fees) ----
+2026-12-06T21:02:36.221Z 0 team transfer 0.07 USDT build wallet -> test owner tx=0xb7d34dcb2563da0b15384c1ca1d7c3eeaf0fd26d16dd891e95eb1abf04b9e37d
+2026-12-06T21:02:37.904Z wallet 0xeE74ba886b522bC62415476B9A9B3363C925ef9A USDT 89707 cNGN 1954597051 CELO 153979962128071057
+2026-12-06T21:02:46.934Z 1 owner conversion limit (1.00 USDT, 1461484000 cNGN) status=CONFIRMED tx=0xdcc9da55b9adb65d8b622fda932d7d476b2e9e0dba9c397fe20907ffa2832661
+2026-12-06T21:03:08.820Z 2 grant status=granted legs=["0xb056a4b8204763202ef1310ef01b15ea9283836fe9419379befc641afe8b4d4e"] spend=[{"limit":"100000","period":"day","token":"0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e"},{"limit":"5000000000000000000","period":"day"}]
+2026-12-06T21:03:10.691Z   after grant: USDT 76648 CELO 153979962128071057
+2026-12-06T21:03:26.180Z   alert Converted: Converted 1,461.48 cNGN to 1.00 USD₮ on Textile (left over beyond what your projects and reserves need). 0x1987a0dd2466b7f9c73c1d20c268cb2e12ea3d5d15f1e8858d00e6f42ac1c107
+2026-12-06T21:03:26.180Z 3 sweep {"ok":true,"converted":{"sold":"1461484000","bought":"998473","tx":"0x1987a0dd2466b7f9c73c1d20c268cb2e12ea3d5d15f1e8858d00e6f42ac1c107"}}
+2026-12-06T21:03:28.580Z   verifyTx {"codes":["altana","celo_a31db52de193"],"schemaId":0,"sender":"0xee74ba886b522bc62415476b9a9b3363c925ef9a"}; USDT 76648 -> 1067670, cNGN 1954597051 -> 493113051
+2026-12-06T21:03:28.582Z   second sweep at once: {"ok":true,"skipped":"swept recently"}
+2026-12-06T21:03:43.507Z 4 top-up for 1493113051 cNGN (had 493113051) {"ok":false,"reason":"the agent used up today's network-fee allowance"}
+2026-12-06T21:03:45.501Z   reactor allowance left USDT: 1000000
+2026-12-06T21:03:46.110Z   reactor allowance left cNGN: 0
+2026-12-06T21:03:56.177Z 5 revoke status=revoked tx=0x527fbdcb4498925cf0a415cba1c6c340123176c9a3f8c869dfca851168c443ea
+2026-12-06T21:03:58.393Z after: USDT 974578 cNGN -1461484000 CELO 0

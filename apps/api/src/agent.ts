@@ -2,7 +2,8 @@
 // It signs only calls the engine approved, and only C1.pay / C1.releaseStage (session permissions).
 import { keccak256, concat, toHex, encodeFunctionData, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { signerFromPrivateKey } from "@altananetwork/sdk";
+import { NATIVE_TOKEN, signerFromPrivateKey } from "@altananetwork/sdk";
+import { TOKENS } from "@tendr/chain";
 import { altanaClient, restoreSession, run, type ExecOutcome } from "@tendr/altana";
 import type { Db } from "./db";
 
@@ -42,10 +43,30 @@ export class Agent {
     return restoreSession(JSON.parse(r.serialized), this.keyFor(wallet, gen));
   }
 
+  /**
+   * Runs calls under the session, paying the relay fee in USD₮ when the session has a USD₮ fee allowance (about 40x
+   * cheaper than CELO on 6 Dec, V25), else in CELO. Falls back to CELO only when the USD₮ attempt was refused before
+   * sending (not enough USD₮ / fee allowance), so a call is never sent twice.
+   */
+  private async exec(wallet: string, calls: { to: Address; data: Hex }[]): Promise<ExecOutcome> {
+    const s = this.session(wallet);
+    const r = this.db.prepare("SELECT serialized FROM sessions WHERE wallet = ?").get(wallet.toLowerCase()) as any;
+    const spend = (JSON.parse(r?.serialized ?? "{}")?.permissions?.spend ?? []) as { token?: string }[];
+    if (spend.some((x) => x.token?.toLowerCase() === TOKENS.USDT.toLowerCase())) {
+      const u = await run(this.client, { session: s }, calls, TOKENS.USDT);
+      if (u.ok || u.txHash || !/asset deficits|insufficient|spend_limit_exceeded|fee/i.test(`${u.code} ${u.message}`)) return u;
+    }
+    return run(this.client, { session: s }, calls, NATIVE_TOKEN);
+  }
+
   async pay(wallet: string, c1Id: bigint, payee: Address, amount: bigint, requestId: Hex): Promise<ExecOutcome> {
-    return run(this.client, { session: this.session(wallet) }, [{ to: this.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "pay", args: [c1Id, payee, amount, requestId] }) }]);
+    return this.exec(wallet, [{ to: this.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "pay", args: [c1Id, payee, amount, requestId] }) }]);
+  }
+  /** A Textile swap (reactor call) for automatic conversion (convert.ts); the session must allow the reactor. */
+  async swap(wallet: string, tx: { to: Address; data: Hex }): Promise<ExecOutcome> {
+    return this.exec(wallet, [tx]);
   }
   async release(wallet: string, c1Id: bigint, idx: number, sig: Hex): Promise<ExecOutcome> {
-    return run(this.client, { session: this.session(wallet) }, [{ to: this.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "releaseStage", args: [c1Id, BigInt(idx), sig] }) }]);
+    return this.exec(wallet, [{ to: this.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "releaseStage", args: [c1Id, BigInt(idx), sig] }) }]);
   }
 }
