@@ -216,3 +216,9 @@ Altana wallet for XP (registered on the Keystore): `0xeE74ba886b522bC62415476B9A
 - Models: `qwen/qwen3.8-27b`, `deepseek/deepseek-v4.1-flash-1017` (+ `:free`), `nvidia/nemotron-3.5-super-vl`; all list text and image input (PNG/JPEG/WebP). JSON mode, `json_schema` strict, tool calling supported.
 - `:free` model requests are used for training: do not send user data there (CLAUDE.md §3.C.14). Paid requests: zero retention by default.
 - Not yet exercised by a spike: no key.
+
+### V19 Fortytwo live check (2026-12-06)
+- GET https://api.fortytwo.network/v1/models with our key: `qwen/qwen3.8-27b`, `deepseek/deepseek-v4.1-flash-1017`, `deepseek/deepseek-v4.1-flash-1017:free` (`free_tier.mandatory_data_collection: true`), `nvidia/nemotron-3.5-super-vl`.
+- Docs (docs.fortytwo.network/docs/models, /pricing): DeepSeek V4.1 Flash 1017: context 1,048,576, max output 262,144, image input, `json_schema` strict; $0.30 in / $1.20 out per 1M tokens; prepaid credits, no minimum.
+- Maris chose `deepseek/deepseek-v4.1-flash-1017` (local .env only so far).
+- Test: "abeg settle mama bisi 15k for invoice 12" through `modelUnderstander` -> intent pay, payee "Mama Bisi Stores", amount 15000, invoice 12 -> rules sentence "pay Mama Bisi Stores 15000 for invoice 12". Took 43 s. Two one-word test calls took 15 s and 50 s. The 45 s abort in `llm.ts` is too tight for this provider today.
