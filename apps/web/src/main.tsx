@@ -843,7 +843,7 @@ function App() {
     else if (!isTab) body = <><a className="back" href="#/app" onClick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>‹ Back</a>{ownerPage(p0, p1)}</>;
     else if (tab === "book") body = <BookTab mode={mode} data={data} />;
     else if (tab === "wallet") body = <WalletTab data={data} />;
-    else if (tab === "upcoming") body = <><h1>Coming up</h1><ComingUp wallet={data.acct!.address} /></>;
+    else if (tab === "upcoming") body = <ComingUp wallet={data.acct!.address} />;
     else if (tab === "guardian") body = <GuardianTab data={data} />;
     else if (tab === "settings") body = <SettingsTab onRemoved={() => setHas(false)} />;
     else body = <HomeTab mode={mode} data={data} />;
