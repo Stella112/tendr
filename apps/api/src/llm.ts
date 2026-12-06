@@ -30,7 +30,7 @@ export function llmConfig(env: Record<string, string | undefined> = process.env)
 /** Ask the model to fill a JSON object matching `schema`. Throws on any failure; callers fall back to fixed rules. */
 export async function askJson<T>(cfg: LlmConfig, q: Ask, fetchImpl: typeof fetch = fetch): Promise<T> {
   if (cfg.kind === "anthropic") {
-    const client = new Anthropic({ apiKey: cfg.apiKey, timeout: 60_000, maxRetries: 1 });
+    const client = new Anthropic({ apiKey: cfg.apiKey, timeout: 90_000, maxRetries: 1 });
     const content: any[] = q.image ? [{ type: "image", source: { type: "base64", media_type: q.image.mediaType, data: q.image.data } }, { type: "text", text: q.text }] : [{ type: "text", text: q.text }];
     const res: any = await client.messages.create({ model: cfg.model, max_tokens: q.maxTokens ?? 2000, system: q.system,
       output_config: { effort: "low", format: { type: "json_schema", schema: q.schema } }, messages: [{ role: "user", content }] } as any);
@@ -39,7 +39,7 @@ export async function askJson<T>(cfg: LlmConfig, q: Ask, fetchImpl: typeof fetch
     if (!block) throw new Error("no answer from the model");
     return JSON.parse(block.text) as T;
   }
-  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 45_000);
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 90_000);
   try {
     const content: any = q.image ? [{ type: "text", text: q.text }, { type: "image_url", image_url: { url: `data:${q.image.mediaType};base64,${q.image.data}` } }] : q.text;
     const res = await fetchImpl(`${cfg.baseUrl}/chat/completions`, {

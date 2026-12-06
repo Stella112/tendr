@@ -703,7 +703,7 @@ function GuardianChat({ o, wallet, mode, extra, onDone }: { o: any; wallet: stri
     {nudges.map((x, i) => <Msg key={x.nid ?? i} x={x} i={-1} />)}
     {!log.length && <div className="chips">{EXAMPLES[mode](o).map((x) => <button key={x} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>}
     {log.map((x, i) => <Msg key={i} x={x} i={i} />)}
-    {a.busy && <div className="msg guardian mut">Working…</div>}
+    {a.busy && <div className="msg guardian mut">Working… a free-worded message can take up to a minute.</div>}
     {a.err && <div className="msg guardian bad">{a.err} <a href={REPORT} target="_blank" rel="noreferrer">Report a problem</a></div>}
     <div ref={end} />
     <form className="ask" onSubmit={(e) => { e.preventDefault(); send(text); }}>
