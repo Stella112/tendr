@@ -298,7 +298,7 @@ function ShopControls({ o, reload }: { o: any; reload: () => void }) {
     <Field label="Limit per customer (cNGN)" value={f.per} set={(v) => setF({ ...f, per: v })} type="number" />
     <button className="secondary" disabled={p.busy} onClick={() => p.run(async () => { const r = await api("/api/credit-policy", await ownerSigned("credit-policy", { staff: asAddr(f.staff, "Staff"), totalCap: parse6(f.total).toString(), perCustomerCap: parse6(f.per).toString() })); reload(); return r; })}>Save credit limits</button>
     <Err m={p.err} />
-    <p className="mut">Staff page: <code>{location.origin}/#/staff/{o.wallet ?? ownerAddress()}</code></p>
+    <LinkCard url={`${location.origin}/#/staff/${o.wallet ?? ownerAddress()}`} title="Staff page: credit sales and refunds" text="Record credit sales and refund requests for the shop here:" note="Send this to your staff. They open it with their own wallet (for example MiniPay); only the staff wallet you allowed above can use it." />
     {!!pendingCredits.length && <h2>Credit sales waiting for you</h2>}
     {pendingCredits.map((c: any) => <div key={c.id} className="row"><span>{fmt(c.amount)} {c.symbol} to {c.customer} ({c.reason})</span><span>
       <button style={{ width: "auto", padding: "6px 10px", marginTop: 0 }} onClick={() => x.run(async () => { const r = await api(`/api/credits/${c.id}/decide`, await ownerSigned("decide-credit", { approve: true })); reload(); return r; })}>Approve</button>{" "}
@@ -372,7 +372,7 @@ function StockPage({ owner }: { owner: string }) {
       <Field label="Alert me when stock is at or below" value={ni.restock} set={(v) => setNi({ ...ni, restock: v })} type="number" />
       <Field label="Usual selling price (cNGN, optional)" value={ni.price} set={(v) => setNi({ ...ni, price: v })} type="number" />
       <button className="secondary" disabled={b.busy || !ni.name} onClick={() => b.run(async () => { const r = await api("/api/items", await ownerSigned("create-item", { name: ni.name, unit: ni.unit, restockAt: Number(ni.restock) || 0, sellPrice: ni.price ? parse6(ni.price).toString() : undefined })); reload(); return r; })}>Add item</button>
-      <p className="mut">Staff page: <code>{location.origin}/#/stock/{owner}</code></p><Err m={b.err} /></div>}
+      <LinkCard url={`${location.origin}/#/stock/${owner}`} title="Staff page: stock" text="Record stock coming in, sales and counts for the shop here:" note="Send this to your staff. They open it with their own wallet (for example MiniPay) and sign each entry. Only wallets you made shop staff can record stock: the operator of a shop mandate, or a staff wallet you allowed to sell on credit." /><Err m={b.err} /></div>}
     <Err m={err} /></>;
 }
 
