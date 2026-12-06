@@ -87,3 +87,7 @@
 ## D59 Pay page checks the payer's balance first (6 Dec 2026, Maris: "Yes, add it")
 - Before the payer taps Pay, the page reads their wallet's balances of the link's token and USD₮. It uses `eth_accounts`, which shows no prompt; inside MiniPay the wallet connects by itself. It shows them, and if the chosen token is short it says how much is needed, suggests the other token when that one covers it, and disables Pay. "Check again" re-reads.
 - Reason: MiniPay users often hold USDm, which tendr does not accept (no new token without Maris's written OK). A clear message beats a failed "transfer amount exceeds balance". If the balance read fails, the page behaves as before.
+
+## D60 The staff stock link opens a staff page, not the owner app (7 Dec 2026, Maris: "i opened the link and i don't understand")
+- Bug: `#/stock/<owner>` was an owner-only route, so anyone other than the owner opening the staff link got the owner sign-up screen instead of the stock page. Now someone who isn't that owner gets a public stock page; the owner still sees it inside the app.
+- The staff view says whose shop it is and that no money moves. It reads the payer's wallet without a prompt and says whether that wallet is on the shop's staff list (`GET /api/owner/:wallet/stock?who=`; staff = a shop mandate's operator or a credit-sale staff wallet, the same rule the save uses). The owner view explains the three record types. Each "What happened" choice has a one-line hint, and the stock pill reads "N pcs in stock · low, restock".

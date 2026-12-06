@@ -220,6 +220,10 @@ describe("api", () => {
     const v = (await app.inject({ method: "GET", url: `/api/owner/${owner.address}/stock` })).json();
     expect(v.items[0]).toMatchObject({ onHand: 2, low: true, suppliers: [{ supplier: "Ade", unitCost: "50000000" }] });
     expect(v).toMatchObject({ recordedSales: "120000000", takings: "0", difference: "-120000000" });
+    // the staff page says who may record: the shop operator yes, a stranger no
+    const ask = async (who: string) => (await app.inject({ method: "GET", url: `/api/owner/${owner.address}/stock?who=${who}` })).json().staff;
+    expect(await ask(operator.address)).toBe(true);
+    expect(await ask(privateKeyToAccount(generatePrivateKey()).address)).toBe(false);
   });
   it("automatic restock order: owner's standing order is paid through the engine when stock hits the level, once per dip", async () => {
     const { app, calls, db } = setup();

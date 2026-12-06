@@ -341,13 +341,24 @@ function StockPage({ owner }: { owner: string }) {
   const isOwner = ownerAddress()?.toLowerCase() === owner?.toLowerCase();
   const sign = (action: string, body: unknown) => isOwner ? ownerSigned(action, body) : phoneSigned(action, body);
   const [period, setPeriod] = useState("week");
-  const { d, err, reload } = useLoad(() => api(`/api/owner/${owner}/stock?period=${period}`), [owner, period]);
+  const [who, setWho] = useState<string | null>(null); const [looked, setLooked] = useState(isOwner);
+  useEffect(() => { if (isOwner || !window.ethereum) { setLooked(true); return; }
+    window.ethereum.request({ method: isMiniPay() ? "eth_requestAccounts" : "eth_accounts" }).then((x: string[]) => setWho(x[0] ?? null)).catch(() => {}).finally(() => setLooked(true)); }, []);
+  const { d, err, reload } = useLoad(() => looked ? api(`/api/owner/${owner}/stock?period=${period}${who ? `&who=${who}` : ""}`) : Promise.resolve(null), [owner, period, who, looked]);
   const [ni, setNi] = useState({ name: "", unit: "pcs", restock: "", price: "" }); const [m, setM] = useState({ itemId: "", kind: "sale", qty: "", cost: "", supplier: "", price: "" });
   const a = useAction<any>(); const b = useAction<any>();
   const item = d?.items.find((i: any) => i.id === m.itemId);
-  return <>{d && <div className="card"><h1>Stock</h1>
-      {!d.items.length && <p className="mut">No items yet.</p>}
-      {d.items.map((i: any) => <div key={i.id} className="card"><div className="row"><b>{i.name}</b><span className="pill">{i.onHand} {i.unit}{i.low ? " · restock" : ""}</span></div>
+  const KIND_HELP: Record<string, string> = { in: "A delivery arrived. Enter how many, who supplied them and the cost of one.", sale: "You sold some. Enter how many; the price is filled in if the owner set one.", count: "You counted what is on the shelf. Enter the number you counted; tendr tells the owner if it differs from the records." };
+  return <>{d && (isOwner
+      ? <div className="card"><h1>Your stock book</h1><p className="mut">Add each product once (bottom of this page). Then you or your staff record what happens: <b>Stock came in</b>, <b>Sold</b> or <b>I counted it</b>. Telegram tells you when an item is low or a count doesn't match. These are records only: no money moves here.</p></div>
+      : <div className="card"><h1>Shop stock</h1><p className="mut">You're recording stock for the shop of <code>{short(owner)}</code>. Choose the item, say what happened and tap Save; your wallet signs each entry so the owner knows who recorded it. No money moves here.</p>
+        {!window.ethereum ? <div className="err">Open this link inside MiniPay or a wallet app's browser to record stock.</div>
+          : !who ? <p className="mut">Your wallet will ask to connect when you tap Save.</p>
+          : d.staff === false ? <div className="err">This wallet <code>{short(who)}</code> isn't on this shop's staff list, so saving will be refused. Ask the owner to make you the operator of a shop mandate, or to allow you to sell on credit.</div>
+          : <Ok>Signed in as shop staff: <code>{short(who)}</code></Ok>}</div>)}
+    {d && <div className="card"><h1>Stock</h1>
+      {!d.items.length && <p className="mut">No items yet.{isOwner ? " Add one below." : " The owner adds items first."}</p>}
+      {d.items.map((i: any) => <div key={i.id} className="card"><div className="row"><b>{i.name}</b><span className="pill">{i.onHand} {i.unit} in stock{i.low ? " · low, restock" : ""}</span></div>
         {i.suppliers.map((s: any, k: number) => <div key={s.supplier} className="row"><span className="mut">{k === 0 && i.suppliers.length > 1 ? "Cheapest: " : ""}{s.supplier}</span><span>{fmt(s.unitCost)} cNGN each</span></div>)}
         {i.order_mandate ? <p className="mut">Automatic order: {i.order_qty} {i.unit} at {fmt(i.order_unit_cost)} cNGN each when stock reaches {i.restock_at}.</p> : null}
         {isOwner && <AutoOrder item={i} owner={owner} done={reload} />}</div>)}
@@ -359,7 +370,7 @@ function StockPage({ owner }: { owner: string }) {
       <p className="mut">tendr can't see cash or bank transfers, so a gap can be cash sales. It is a prompt to ask, not proof of loss.</p></div>}
     {d && !!d.items.length && <div className="card"><h1>Record stock</h1>
       <label>Item</label><select value={m.itemId} onChange={(e) => setM({ ...m, itemId: e.target.value })}><option value="">Choose…</option>{d.items.map((i: any) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
-      <label>What happened</label><select value={m.kind} onChange={(e) => setM({ ...m, kind: e.target.value })}><option value="sale">Sold</option><option value="in">Stock came in</option><option value="count">I counted it</option></select>
+      <label>What happened</label><select value={m.kind} onChange={(e) => setM({ ...m, kind: e.target.value })}><option value="sale">Sold</option><option value="in">Stock came in</option><option value="count">I counted it</option></select><p className="mut">{KIND_HELP[m.kind]}</p>
       <Field label={m.kind === "count" ? `How many are there now${item ? ` (${item.unit})` : ""}` : `Quantity${item ? ` (${item.unit})` : ""}`} value={m.qty} set={(v) => setM({ ...m, qty: v })} type="number" />
       {m.kind === "in" && <><Field label="Supplier" value={m.supplier} set={(v) => setM({ ...m, supplier: v })} /><Field label="Cost per unit (cNGN)" value={m.cost} set={(v) => setM({ ...m, cost: v })} type="number" /></>}
       {m.kind === "sale" && <Field label={`Price per unit (cNGN)${item?.sell_price ? `, usual ${fmt(item.sell_price)}` : ""}`} value={m.price} set={(v) => setM({ ...m, price: v })} type="number" />}
@@ -935,7 +946,8 @@ function App() {
   const [has, setHas] = useState(hasOwner());
   const data = useOwnerData();
   if (!p0) return <Landing />;
-  if (p0 === "app" || OWNER_PAGES.has(p0)) {
+  const staffStock = p0 === "stock" && ownerAddress()?.toLowerCase() !== (p1 ?? "").toLowerCase(); // the staff link, opened by someone other than the owner
+  if (p0 === "app" || (OWNER_PAGES.has(p0) && !staffStock)) {
     const isTab = p0 === "app"; const tab = isTab ? (p1 || "home") : "book";
     const alerts = attention(data.d, mode).filter((a) => !a.kind).length;
     let body: ReactNode;
@@ -951,6 +963,7 @@ function App() {
   }
   let page: ReactNode;
   if (p0 === "staff") page = <StaffPage owner={p1} />;
+  else if (p0 === "stock") page = <StockPage owner={p1} />;
   else if (p0 === "op") page = <Operator id={p1} />;
   else if (p0 === "claim") page = <Claim id={p1} />;
   else if (p0 === "verify") page = <Verify id={p1} />;

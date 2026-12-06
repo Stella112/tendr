@@ -57,3 +57,4 @@
 - 6 Dec ~23:55 GMT: G5 pass: keke link paid in USD₮ from MiniPay, tagged, 0x37b87dfe…; receipt and Telegram alert received.
 - 7 Dec ~00:10 GMT: D59 pay page shows the payer's balances and blocks a payment the wallet can't cover.
 - 7 Dec ~00:15 GMT: staff page links (stock, credit sales) shown with Copy / Share / Open (D57 follow-up).
+- 7 Dec ~00:30 GMT: D60 staff stock link fixed (was owner-only) and explained; staff check. Tests: API 163.

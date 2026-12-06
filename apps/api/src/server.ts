@@ -724,7 +724,9 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const takings = (db.prepare(`SELECT r.amount FROM receipts r JOIN paylinks p ON p.id = r.paylink_id WHERE p.owner = ? AND lower(r.token) = ? AND r.block_time >= ? AND r.block_time < ?
       AND p.id NOT IN (SELECT paylink_id FROM agreements) AND p.id NOT IN (SELECT paylink_id FROM credits)`).all(w, TOKENS.cNGN.toLowerCase(), from, now + 1) as any[]).reduce((s, r) => s + BigInt(r.amount), 0n);
     const rc = reconcile(moves, takings, from, now + 1);
-    return { period, items, recordedSales: rc.recordedSales.toString(), takings: rc.takings.toString(), difference: rc.difference.toString() };
+    const who = typeof req.query.who === "string" && /^0x[0-9a-fA-F]{40}$/.test(req.query.who) ? lc(req.query.who) : null;
+    return { period, items, recordedSales: rc.recordedSales.toString(), takings: rc.takings.toString(), difference: rc.difference.toString(),
+      ...(who ? { who, staff: who === w || isStaffOf(w, who) } : {}) };
   });
 
   // ---- Credit sales and refunds (shop) ----
