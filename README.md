@@ -6,6 +6,31 @@ tendr is an agent that looks after businesses and assets you own but don't run y
 
 Live: **https://gettendr.xyz** (Celo mainnet, chain 42220) · Code: https://github.com/Stella112/tendr · Problems: [open an issue](https://github.com/Stella112/tendr/issues/new)
 
+## At a glance
+
+| | |
+|---|---|
+| **What** | An owner sets limits (who may pay, approved payees, per-payment and daily or weekly caps, expiry, approval threshold). An agent with a capped, expiring Altana session key pays only inside them. The owner sees every payment on Telegram and can revoke in one transaction. |
+| **Modes** | Building project from abroad (stage releases after a verifier signs) · Keke, car or equipment hire (daily pay links, missed-payment alerts, capped repairs) · Shop (capped supplier payments, takings straight to the owner, stock book) |
+| **Celo** | Mainnet only. Altana smart agentic wallet + session keys, Textile FX USD₮ ⇄ cNGN (automatic top-up and sweep), MiniPay payers, ERC-8004 agent [10243](https://celoscan.io/tx/0xc236471937b1dd3de3f65e5c402e9be9e20ee92b53e4a5a8f9981b58a85672a2), attribution code `celo_a31db52de193` checked with `verifyTx` |
+| **Proof** | Every tx hash with its purpose in [`docs/EVIDENCE.md`](docs/EVIDENCE.md). 212 automated tests (30 contract, 163 API, 19 packages). Each claim below links a tx, a test or a log. |
+
+<table>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/landing.png" width="200" alt="tendr home page"><br><sub>gettendr.xyz</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/pay.png" width="200" alt="Pay link: pay in cNGN or USD₮"><br><sub>A pay link: naira, or USD₮ at Textile's rate</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/minipay-receipt.jpg" width="200" alt="Receipt opened inside MiniPay"><br><sub>Paid from inside MiniPay: <a href="https://celoscan.io/tx/0x37b87dfe02d2111193bd27adffc1563d3b30ca4aca75e0e127316c92344eec9f">tagged tx</a></sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/telegram-alerts.jpg" width="200" alt="Telegram alerts"><br><sub>The owner's Telegram: key granted, payment confirmed</sub></td>
+</tr>
+</table>
+
+### Try it in two minutes (no sign-up)
+
+1. **See a real receipt:** https://gettendr.xyz/#/r/193c44aa. It was paid from MiniPay, no login needed.
+2. **Open a real pay link:** https://gettendr.xyz/#/pay/8wWqqYuv. Tap *Pay in USD₮* to see the amount at Textile's live rate. Inside MiniPay or a wallet browser you can pay it. Amounts are tiny, and the money goes straight to the owner's wallet.
+3. **See what staff see:** [the shop's staff stock page](https://gettendr.xyz/#/stock/0x95e66c2E2ef848DF63690bf75f0549a4aEc53f6D) <img src="docs/screenshots/staff-stock.png" width="120" align="right" alt="Staff stock page">. It shows whose shop it is, and whether your wallet may record.
+4. **Run your own business:** open https://gettendr.xyz, *Create a free account* (passkey, no seed phrase), then follow [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md). A new owner wallet's first action needs about 11.6 CELO once for Altana's registration (see Limitations).
+
 ## The problem
 
 For example (an illustration, not one of our users): a Nigerian working in London is building a house for their parents in Enugu. Today they send naira to a site manager and hope. Money for the roof becomes money for something else, and stages get paid before the work is done. The same trust gap exists for a keke or a car that a driver runs for you, and for a shop your staff run.
