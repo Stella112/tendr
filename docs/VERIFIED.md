@@ -231,3 +231,9 @@ Altana wallet for XP (registered on the Keystore): `0xeE74ba886b522bC62415476B9A
 - Mento (docs.mento.org/mento-v3 addresses): KES 0x456a3D04…B0d0, GHS 0xfAeA5F34…7313, ZAR 0x4c35853A…0BF6, XOF 0x73F93dcc…9A08, NGN(m) 0xE2702Bd9…6F71; pools listed are USDC/USDm and USDT/USDm only; a USDT->KES route is not stated. SDK `@mento-protocol/mento-sdk` (version not stated). Mento NGNm is a different token from Textile's cNGN.
 - Textile address book: Celo corridors include cNGN, wARS, wBRL, wMXN, wCOP, COPM, IDRX, VGBP, VCHF vs USDT. No KES, GHS, ZAR or XOF corridor.
 - Rule note: CLAUDE.md section 5 says an independent user is a wallet "not funded by us". Paying an owner's ~10 CELO registration by sending them CELO would make that owner not independent.
+
+### V21 Altana fees in USD₮ (2026-12-06, scripts/altana-usdt-fee.ts, scripts/altana-usdt-fee-run.ts)
+- `client.feeCurrencies()` on Celo: CELO, EURm, USAT, USDC, USD₮ (rate TTL 300 s).
+- New, unregistered wallet, `quoteExecute` with feeToken CELO and with feeToken USD₮: both `insufficient_funds` "Not enough CELO for the registration: needs about 11.268182 CELO". The KeyStore registration is CELO only.
+- Registered team test wallet 0xeE74…ef9A: quote with CELO = 0.1429 CELO; with USD₮ = 0.006524 USD₮, nativeNeeded 0.
+- Mainnet: 0-value owner action with feeToken USD₮, tx `0x81cffd85b9a9f95cd6c254b6a498e4fdd948dcc60d946899a96cdabecd564c2a`: CONFIRMED, spent 0.003011 USD₮ and 0 CELO; verifyTx codes `altana`, `celo_a31db52de193`. Team wallet, not counted as user activity.

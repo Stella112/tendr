@@ -2,9 +2,9 @@ import { StrictMode, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
-import { api, balanceOf, config, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
+import { api, balanceOf, config, connectFundingWallet, fundingWallet, hasInjectedWallet, isMiniPay, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
 import { Landing } from "./landing";
-import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, payRefund, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
+import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, payRefund, sendToOwnWallet, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/Stella112/tendr/issues/new";
 
@@ -24,7 +24,7 @@ function useAction<T>() {
 function nice(e: unknown) {
   const m = (e as Error)?.message ?? String(e);
   if (/User rejected|denied/i.test(m)) return "You cancelled in your wallet.";
-  if (/insufficient_funds|Not enough CELO|asset deficits/i.test(m)) return "Not enough CELO in the owner wallet to pay network fees. Add CELO and try again.";
+  if (/insufficient_funds|Not enough CELO|asset deficits/i.test(m)) return "Not enough in the owner wallet for network fees. A new wallet needs CELO once for its setup fee (about 11 CELO); after that a little USD₮ covers fees.";
   return m.length > 300 ? `${m.slice(0, 300)}…` : m;
 }
 function useLoad<T>(f: () => Promise<T>, deps: unknown[] = []) {
@@ -42,18 +42,49 @@ const asAddr = (v: string, name: string): Address => { if (!isAddress(v.trim()))
 
 // ---------------- Owner ----------------
 function OwnerSetup({ done }: { done: () => void }) {
-  const [k, setK] = useState(""); const a = useAction<string>(); const pk = useAction<any>(); const [useKey, setUseKey] = useState(!passkeySupported());
+  const mp = isMiniPay();
+  const [path, setPath] = useState<"" | "minipay" | "wallet" | "new">(mp ? "wallet" : "");
+  const [k, setK] = useState(""); const a = useAction<string>(); const pk = useAction<any>(); const w = useAction<string>();
+  const [useKey, setUseKey] = useState(!passkeySupported());
+  // Inside MiniPay the wallet connects by itself: no button, no sign-in signature.
+  useEffect(() => { if (mp && !fundingWallet()) w.run(connectFundingWallet); }, []);
+  const funding = w.res ?? fundingWallet();
+  const passkeyButtons = <>
+    <button disabled={pk.busy} onClick={() => pk.run(async () => { const r = await createPasskeyOwner(); done(); return r; })}>{pk.busy ? "Waiting for your phone…" : path === "new" ? "Create account with a passkey" : "Enable Guardian"}</button>
+    <button className="secondary" disabled={pk.busy} onClick={() => pk.run(async () => { const r = await recoverPasskeyOwner(); done(); return r; })}>I already have a tendr passkey</button>
+    <Err m={pk.err} />
+    {!useKey && <button className="secondary" onClick={() => setUseKey(true)}>Use a backup key instead</button>}
+  </>;
   return <div className="card">
-    <h1>Your owner wallet</h1>
-    {passkeySupported() && <>
-      <p className="mut">Sign in with your phone's fingerprint, face or PIN. There is no key to write down: the passkey is saved in your Google or Apple account, so a new phone signed in to that account can open the wallet again. tendr never sees it.</p>
-      <button disabled={pk.busy} onClick={() => pk.run(async () => { const r = await createPasskeyOwner(); done(); return r; })}>{pk.busy ? "Waiting for your phone…" : "Create wallet with a passkey"}</button>
-      <button className="secondary" disabled={pk.busy} onClick={() => pk.run(async () => { const r = await recoverPasskeyOwner(); done(); return r; })}>I already have a tendr passkey</button>
-      <Err m={pk.err} />
-      <p className="mut">Converting dollars on Textile FX does not work from a passkey wallet yet. Use a backup-key wallet for the Diaspora funding step.</p>
-      {!useKey && <button className="secondary" onClick={() => setUseKey(true)}>Use a backup key instead</button>}
+    {!path && <>
+      <h1>Own more. Worry less.</h1><p className="mut">Your businesses and assets, taken care of.</p>
+      <button onClick={() => setPath("minipay")}>Continue with MiniPay</button>
+      <button className="secondary" onClick={() => { setPath("wallet"); if (hasInjectedWallet()) w.run(connectFundingWallet); }}>Connect existing wallet</button>
+      <button className="secondary" onClick={() => setPath("new")}>Create a free account</button>
+      <p className="mut">No seed phrases. Your money stays under your control.</p>
     </>}
-    {useKey && <>
+    {path === "minipay" && <>
+      <h1>Open tendr in MiniPay</h1>
+      <p className="mut">Open <b>gettendr.xyz</b> inside the MiniPay app and your MiniPay wallet connects by itself.</p>
+      <p className="mut">tendr is not yet listed in MiniPay's app directory. Until it is, open it from MiniPay's developer settings: Settings → About → tap the version number until developer mode turns on → Developer Settings → Load test page → enter gettendr.xyz.</p>
+      <button className="secondary" onClick={() => navigator.clipboard?.writeText(location.origin + "/#/app")}>Copy the tendr link</button>
+    </>}
+    {path === "wallet" && <>
+      <h1>{mp ? "MiniPay connected" : "Your wallet"}</h1>
+      {funding ? <div className="row"><span>{mp ? "MiniPay" : "Connected wallet"}</span><code>{short(funding)}</code></div>
+        : w.busy ? <p className="mut">Connecting…</p>
+        : !hasInjectedWallet() ? <p className="mut">No wallet app found in this browser. Open gettendr.xyz inside MiniPay or your wallet app's browser, or create a free account instead.</p>
+        : <button onClick={() => w.run(connectFundingWallet)}>Connect wallet</button>}
+      <Err m={w.err} />
+      <p className="mut">{mp ? "MiniPay" : "This wallet"} stays your personal wallet: you add money from it and take money back to it. Guardian works from a separate tendr wallet that only you control, with your phone's fingerprint, face or PIN. No key to write down, and tendr never holds it.</p>
+      {passkeySupported() ? passkeyButtons : <p className="mut">This browser can't create a passkey. Use a backup key below{mp ? ", or open gettendr.xyz in Chrome or Safari to create the passkey" : ""}.</p>}
+    </>}
+    {path === "new" && <>
+      <h1>Create a free account</h1>
+      {passkeySupported() && <p className="mut">Sign in with your phone's fingerprint, face or PIN. There is no key to write down: the passkey is saved in your Google or Apple account, so a new phone signed in to that account can open the wallet again. tendr never sees it.</p>}
+      {passkeySupported() && passkeyButtons}
+    </>}
+    {path && (useKey || !passkeySupported()) && path !== "minipay" && <>
       <p className="mut">Backup-key wallet: the key stays in this browser and tendr's server never sees it. If you lose the key, you lose the wallet.</p>
       {!a.res && <button onClick={() => a.run(async () => newOwnerKey())}>Create a new backup-key wallet</button>}
       {a.res && <div className="card"><b>Your backup key. Write it down now and keep it private.</b><code style={{ wordBreak: "break-all", display: "block", margin: "8px 0" }}>{a.res}</code>
@@ -63,7 +94,8 @@ function OwnerSetup({ done }: { done: () => void }) {
       <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return null as any; })}>Use this key</button>
       <Err m={a.err} />
     </>}
-    <p className="mut">A new wallet pays a one-time $0.50 registration fee to Altana, charged in CELO at the live price (about 11 CELO today, plus about 1 CELO in relay fees). Hold that much on its first action. Later actions cost about 0.1–0.3 CELO.</p>
+    {path && path !== "minipay" && <p className="mut">Creating the account is free. Its first action (for example setting up a shop) pays Altana's one-time $0.50 registration, which Altana charges in CELO (about 11 CELO today, plus about 1 CELO relay fee). After that, your own actions cost about $0.003 each in USD₮ when the wallet holds a little USD₮. Payments the agent makes for you still pay a small relay fee in CELO (about 0.1–0.3 CELO each), so keep a little CELO. Converting dollars on Textile FX needs a backup-key wallet for now.</p>}
+    {path && !mp && <button className="secondary" onClick={() => setPath("")}>‹ Other ways to start</button>}
   </div>;
 }
 
@@ -604,7 +636,9 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
     <div className="card"><div className="mut">Your wallet (only you hold the key)</div><code>{acct!.address}</code>
       <div className="row"><span>Naira (cNGN)</span><b>₦{d ? fmt(d.cngn) : "…"}</b></div>
       <div className="row"><span>Dollars (USD₮)</span><b>${d ? fmt(d.usdt) : "…"}</b></div>
-      <div className="row"><span>CELO for fees</span><b>{d ? fmt(d.celo, 18).slice(0, 6) : "…"}</b></div></div>
+      <div className="row"><span>CELO (first-time setup fee)</span><b>{d ? fmt(d.celo, 18).slice(0, 6) : "…"}</b></div>
+      <p className="mut">Your own actions pay fees in USD₮ when this wallet holds a little (about $0.003 each). Agent payments still pay their fee in CELO.</p></div>
+    <OwnWallet acct={acct!.address} usdt={d?.usdt} reload={data.reload} />
     {d?.alloc?.filter((t: any) => t.symbol === "cNGN").map((t: any) => <div key={t.symbol} className="card"><h2 style={{ marginTop: 0 }}>Where your naira is</h2>
       {t.reserves.map((r: any) => <div key={r.name} className="row"><span>{r.name}</span><span>₦{fmt(r.amount)}</span></div>)}
       {t.stageMoney !== "0" && <div className="row"><span>Unreleased project stages</span><span>₦{fmt(t.stageMoney)}</span></div>}
@@ -613,6 +647,34 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
     <a className="tile" href="#/reserves"><span className="ic">🔁</span><span className="grow"><b>Naira → dollars, and protected money</b><span className="mut">Convert surplus back to USD₮. Set reserves.</span></span><span className="chev">›</span></a>
     <AgentKey data={data} />
   </>;
+}
+
+/** The owner's own phone wallet (MiniPay or other): add USD₮ to the tendr wallet, or take it back. */
+function OwnWallet({ acct, usdt, reload }: { acct: Address; usdt?: bigint; reload: () => void }) {
+  const [own, setOwn] = useState(fundingWallet()); const [amt, setAmt] = useState(""); const [back, setBack] = useState("");
+  const c = useAction<string>(); const add = useAction<string>(); const out = useAction<string>();
+  const ownBal = useLoad(async () => (own ? balanceOf((await config()).tokens.USDT, own as Address) : null), [own, add.res, out.res]);
+  useEffect(() => { if (isMiniPay() && !own) c.run(async () => { const a = await connectFundingWallet(); setOwn(a); return a; }); }, []);
+  const name = isMiniPay() ? "MiniPay" : "your wallet";
+  return <div className="card"><h2 style={{ marginTop: 0 }}>{isMiniPay() ? "MiniPay" : "Your own wallet"}</h2>
+    {!own ? <>{hasInjectedWallet() ? <button className="secondary" disabled={c.busy} onClick={() => c.run(async () => { const a = await connectFundingWallet(); setOwn(a); return a; })}>{c.busy ? "Connecting…" : "Connect MiniPay or your wallet"}</button>
+      : <p className="mut">Open gettendr.xyz inside MiniPay or your wallet app to add money from it.</p>}<Err m={c.err} /></>
+      : <>
+        <div className="row"><span>{name}</span><code>{short(own)}</code></div>
+        <div className="row"><span>USD₮ in {name}</span><b>{ownBal.d == null ? "…" : `${fmt(ownBal.d)}`}</b></div>
+        <Field label="Add USD₮ to your tendr wallet" value={amt} set={setAmt} type="number" ph="5" />
+        <button disabled={add.busy || !amt || !hasInjectedWallet()} onClick={() => add.run(async () => {
+          const wc = await phoneWallet(); if (wc.account!.address.toLowerCase() !== own.toLowerCase()) throw new Error(`Switch to ${short(own)} in your wallet app first.`);
+          const k = await config(); const tx = await payTagged(k.tokens.USDT, acct, parse6(amt), k.code); await pc.waitForTransactionReceipt({ hash: tx }); reload(); return tx;
+        })}>{add.busy ? "Confirm in your wallet…" : `Add ${amt || ""} from ${name}`}</button>
+        {add.res && <Ok>Added. <Tx h={add.res} /></Ok>}<Err m={add.err} />
+        <Field label={`Send USD₮ back to ${name}`} value={back} set={setBack} type="number" ph={usdt ? fmt(usdt) : ""} />
+        <button className="secondary" disabled={out.busy || !back} onClick={() => out.run(async () => {
+          const k = await config(); const tx = await sendToOwnWallet(k.tokens.USDT, own as Address, parse6(back)); reload(); return tx;
+        })}>{out.busy ? "Sending…" : `Send ${back || ""} to ${name}`}</button>
+        {out.res && <Ok>Sent. <Tx h={out.res} /></Ok>}<Err m={out.err} />
+      </>}
+  </div>;
 }
 
 type Act = { label: string; fill?: string; href?: string; share?: string };

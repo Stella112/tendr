@@ -2,7 +2,7 @@
 import { createClient, CELO, NATIVE_TOKEN, signerFromPrivateKey, signerFromPasskey, serializeSession } from "@altananetwork/sdk";
 import { encodeFunctionData, erc20Abi, decodeEventLog, type Address, type Hex } from "viem";
 import { randomBytesHex } from "./rand";
-import { api, config, ownerKey, ownerAccount, ownerPasskey, ownerSigned, pc, setOwnerPasskey, type PasskeyOwner } from "./lib";
+import { api, balanceOf, config, ownerKey, ownerAccount, ownerPasskey, ownerSigned, pc, setOwnerPasskey, type PasskeyOwner } from "./lib";
 
 export const C1_ABI = [
   { type: "function", name: "createProject", stateMutability: "nonpayable", inputs: [{ name: "token", type: "address" }, { name: "contractor", type: "address" }, { name: "verifier", type: "address" }, { name: "amounts", type: "uint256[]" }, { name: "expiry", type: "uint64" }], outputs: [{ type: "uint256" }] },
@@ -40,10 +40,16 @@ export async function recoverPasskeyOwner() {
   const p: PasskeyOwner = { address: w.address, credential: { kind: "webauthn", id: w.signer.credential.id, publicKey: w.signer.credential.publicKey, rpId: location.hostname } };
   setOwnerPasskey(p); return p;
 }
+/** Owner actions pay Altana's relay fee in USD₮ when the wallet holds a little (V21: ~0.003 USD₮ an action, no CELO),
+ *  otherwise in CELO. The one-time KeyStore registration on a wallet's first action is always CELO (V21). */
+async function ownerFeeToken(wallet: Address, c: Awaited<ReturnType<typeof config>>) {
+  const usdt = await balanceOf(c.tokens.USDT, wallet).catch(() => 0n);
+  return usdt >= 50_000n ? c.tokens.USDT : NATIVE_TOKEN;
+}
 async function exec(calls: { to: Address; data: Hex }[]) {
-  const { client, signer, wallet } = await ctx();
-  const r = await client.execute({ wallet, signer, calls, feeToken: NATIVE_TOKEN });
-  if (r.status !== "CONFIRMED" || !r.transactionHash) throw new Error(`Altana relay: ${r.status} (code ${r.statusCode ?? "?"}). Check you have CELO for fees.`);
+  const { client, signer, wallet, c } = await ctx();
+  const r = await client.execute({ wallet, signer, calls, feeToken: await ownerFeeToken(wallet.address, c) });
+  if (r.status !== "CONFIRMED" || !r.transactionHash) throw new Error(`Altana relay: ${r.status} (code ${r.statusCode ?? "?"}). Check the wallet has USD₮ or CELO for fees.`);
   return r.transactionHash;
 }
 async function createdId(tx: Hex, name: "ProjectCreated" | "MandateCreated") {
@@ -96,10 +102,10 @@ export async function grantAgent(days: number) {
 }
 
 export async function revokeAgent() {
-  const { client, signer, wallet } = await ctx();
+  const { client, signer, wallet, c } = await ctx();
   const k = await api(`/api/agent-key/${wallet.address}`);
   const session = { walletAddress: wallet.address, signer: agentSigner(k.sessionAddress, k.sessionPublicKey), publicKey: k.sessionPublicKey, permissions: {}, expiry: 0 };
-  const r: any = await client.revokeSession({ wallet, signer, session: session as never, feeToken: NATIVE_TOKEN });
+  const r: any = await client.revokeSession({ wallet, signer, session: session as never, feeToken: await ownerFeeToken(wallet.address, c) });
   if (r.status !== "revoked") throw new Error(`revoke failed: ${JSON.stringify(r.legs ?? r.status)}`);
   await api("/api/sessions/revoked", await ownerSigned("session-revoked", { txHash: r.transactionHash }));
   return r.transactionHash as Hex;
@@ -144,4 +150,9 @@ export async function addPayeeOnchain(p: { mandateId: string; c1Id: string; addr
   const tx = await exec([{ to: c.c1, data: encodeFunctionData({ abi: C1_ABI, functionName: "addPayee", args: [BigInt(p.c1Id), p.address] }) }]);
   await api(`/api/mandates/${p.mandateId}/payees`, await ownerSigned("add-payee", { address: p.address, label: p.label }));
   return tx;
+}
+
+/** Move money from the tendr wallet back to the owner's own phone wallet (MiniPay or other). Owner-signed. */
+export async function sendToOwnWallet(token: Address, to: Address, amount: bigint) {
+  return exec([{ to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] }) }]);
 }

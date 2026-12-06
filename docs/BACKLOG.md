@@ -10,3 +10,6 @@ Out-of-scope or deferred items. One line each. Not built.
 - O3 Self human check for operators/contractors/verifiers: not supported by the docs read (G3); not built, not claimed.
 - V9 Telegram bot check: skipped for now at Maris's request (D13); must pass before Phase 3.
 - Textile funding from a passkey owner wallet (V16): blocked until an ERC-1271 TakerControl signature from the passkey wallet is proven.
+- Multi-country (D49): per-business country and settlement currency; Mento for KES, GHS, ZAR, XOF (Mento's docs list only USDT/USDm and USDC/USDm pools, so a USDT→KES route is unconfirmed, V20); a token registry and FX router (Textile for cNGN and its other corridors, Mento elsewhere); currency-aware Guardian wording and reports. Naira-only today (~140 naira references).
+- Gas sponsorship (D49): Altana documents no third-party fee payer, and paying an owner's CELO by sending it to their wallet makes them "funded by us" (not an independent user). Needs a sponsor path that doesn't fund the user's wallet, and a hot sponsor key would break CLAUDE.md rule 13. Agent session fees in USD₮ instead of CELO also untested.
+- MiniPay app directory listing (developer.minipay.to): not submitted.

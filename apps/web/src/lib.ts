@@ -48,12 +48,22 @@ export async function ownerSigned(action: string, body: unknown) {
 
 // ---- Phone wallet (MiniPay or any injected wallet) for payers, operators, contractors, verifiers ----
 declare global { interface Window { ethereum?: any } }
+/** Inside MiniPay (docs.minipay.xyz, V20): connect on load, never show a connect button or ask for a sign-in signature. */
+export const isMiniPay = () => typeof window !== "undefined" && window.ethereum?.isMiniPay === true;
+export const hasInjectedWallet = () => typeof window !== "undefined" && !!window.ethereum;
 export async function phoneWallet() {
   if (!window.ethereum) throw new Error("No wallet found. Open this link inside MiniPay or a wallet app's browser.");
   const [account] = await window.ethereum.request({ method: "eth_requestAccounts" });
   const wc = createWalletClient({ account, chain: celo, transport: custom(window.ethereum) });
   try { await wc.switchChain({ id: celo.id }); } catch { /* MiniPay is Celo-only */ }
   return wc;
+}
+// The owner's personal wallet (MiniPay or another phone wallet). It only funds the tendr wallet and receives money back:
+// an injected wallet cannot control an Altana wallet (Altana docs, V20), so a passkey does that.
+const FUNDING = "tendr.fundingWallet";
+export const fundingWallet = () => localStorage.getItem(FUNDING) as Address | null;
+export async function connectFundingWallet() {
+  const wc = await phoneWallet(); localStorage.setItem(FUNDING, wc.account!.address); return wc.account!.address;
 }
 export async function phoneSigned(action: string, body: unknown) {
   const wc = await phoneWallet();
