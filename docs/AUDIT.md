@@ -8,6 +8,59 @@ Facts that apply to everything below:
 - The live app (https://gettendr.xyz) has **never been used**: a read-only snapshot of its database on 6 Dec held 0 owners, mandates, pay links, receipts and requests.
 - Every mainnet tx so far was sent by our own scripts (`scripts/p1-run.ts`, `p2-run.ts`, `v*.ts`) with team wallets, through the same engine, C1 contract and Altana session the app uses. None went through the live web app.
 
+## Evaluator review (6 Dec, evening): 12 findings, answered with evidence
+
+All three modes (Diaspora projects, Hire, Shop) stay in the product. Nothing was removed or parked; the fixes below tighten what exists.
+
+| # | Finding | Status | Evidence / what changed |
+|---|---|---|---|
+| 1 | Cap reset times in local time | **Fixed (D53)** | Two different clocks, now both shown. C1 mandate caps roll from the mandate's creation time (`_roll` in `contracts/src/TendrMandates.sol`), not midnight: `/api/mandates/:id` now reads `periodStart`, `periodLength`, `spentInPeriod` onchain and the mandate page shows "Used this day/week" and "Daily/Weekly cap resets Mon 7 Dec, 9 AM WAT". The Altana session's fee allowance resets per UTC day = 1 AM WAT; the Agent permission card says so. |
+| 2 | Replace the session when limits change | **Explained in the app; no change needed** | Payee lists and money caps live in C1, not in the session (the session may call only `C1.pay` and `C1.releaseStage`). Owner changes them with `setCaps` / `addPayee` and the same session obeys the new limits immediately. Only a change of *what the agent may call* or of its fee allowance needs a new session (revoke + grant, one tx each). The Agent permission card now says this. |
+| 3 | Relay fees inside the right caps | **Fixed in code; mainnet proof not done** | Before: agent sessions used Altana's default fee allowance of 1 CELO/day (≈5 to 7 agent payments). Now `feeSpendLimit` = 5 CELO/day in `apps/web/src/owner.ts` and `packages/altana` (D53). When the allowance runs out the payment is recorded as Failed with "the agent used up today's network-fee allowance (resets at 1 AM WAT); nothing was paid" (engine test). Fees are a separate onchain cap from the cNGN money caps, which C1 enforces. The mainnet run of a 1-wei fee cap did not happen: the test wallet ran out of CELO (`docs/evidence-session-limits.log`, V24). Sessions granted before this change keep 1 CELO/day until re-granted. |
+| 4 | Recipient enforcement through C1 | **Mainnet** | Unapproved garage: relay refused, C1 `PayeeNotAllowed` 0xa0a30653 (`docs/evidence-phase2.log`). Session trying `cNGN.transfer` directly, bypassing C1: `call_not_permitted` (`docs/evidence-phase1.log`). Approved payees paid: `0xfcbacb47…`, `0x98065b8f…`; stages only to the registered contractor: `0x4c473297…`, `0xdcecc726…`. |
+| 5 | Expiry and permanent revocation | **Mainnet (V24, V5)** | Expiry: session granted `0x2742f511…`, used before expiry `0x7a5dbd92…`, refused 30 s after expiry with `session_expired`, no revoke sent (`docs/evidence-session-limits.log`). Revocation: revoke `0xf899433c…`, later pay fails "Key hash … is unknown"; the server derives a new key per revoke (`agent.ts` generation), so a revoked key never comes back. |
+| 6 | Onchain spending enforcement vs SDK x402 checks | **Not applicable: x402 not built** | tendr's agent makes no x402 payments (Self track dropped, D46). Every spend control we claim is onchain: C1 caps and allowlist, session call list, session fee cap. No claim relies on an SDK-side check. |
+| 7 | x402 spend records persistent and concurrency-safe | **Not applicable: x402 not built** | Our own spend records are in SQLite with idempotent request ids, and C1 rejects a reused `requestId` onchain, so a replay cannot pay twice (engine and Foundry tests). |
+| 8 | ERC-8004 registration and ERC-8021 attribution | **Mainnet** | agentId 10243, tx `0xc2364719…`. `scripts/evidence.ts` re-reads every tx with `verifyTx`: 16 of 21 carry `celo_a31db52de193`. Grants/revokes are untagged (Altana sends them); payments, swaps and stage releases are tagged. |
+| 9 | Textile settlement to an independent recipient | **Not done** | Textile swaps are mainnet and tagged (`0x0cd9ea1f…`, `0x2cf2da06…`, `0xb1ed4789…`), but every cNGN recipient so far is a team test wallet. Needs a real user (a contractor, garage or supplier outside the team). |
+| 10 | Gas sponsorship shown as builder contribution | **No sponsorship exists** | Owners pay their own fees (CELO, or USD₮ after setup: `0x81cffd85…`). tendr pays no user's gas (D50), so there is nothing to disclose as sponsored. |
+| 11 | Guardian memory, reminders, autonomous actions | **Built, tested; live server check** | 23 reminder tests + the Guardian Memory server test (restart, fires once, owner-only delete). Reminders never move money: "pay X on Friday" is refused and turned into a reminder. Autonomous payments are the agent paying inside C1 limits after an operator request or owner approval (mainnet hashes in #4). No Telegram reminder has been received by a real owner yet. |
+| 12 | MiniPay, stablecoin fees, multi-currency | **Partial** | Stablecoin fees: mainnet (USD₮ fee, `0x81cffd85…`); the one-off wallet setup still needs ~11 CELO (Altana KeyStore). MiniPay: detection and auto-connect are coded, never tested inside MiniPay on a phone. Multi-currency: payments are cNGN only; other currencies are display-only Textile rates (D52). |
+
+### Feature audit by mode
+
+| Feature | Built | Mainnet | End-to-end tested | Key needed | Real or simulated |
+|---|---|---|---|---|---|
+| Owner wallet (Altana, passkey or backup key) | yes | yes (test owner) | scripts + browser (no signing on live) | no | real |
+| Agent session grant / revoke / expiry | yes | yes | yes (V5, V24) | no | real |
+| C1 caps, allowlist, pause, revoke | yes | yes | Foundry + mainnet | no | real |
+| Diaspora: fund USD₮ → cNGN via Textile | yes | yes `0x0cd9ea1f…` | script | no (owner signs quote) | real |
+| Diaspora: stage claim, verifier signature, release | yes | yes `0x4c473297…`, `0xdcecc726…` | script | no | real |
+| Diaspora: automatic top-up / sweep by the agent | spike only | session swap `0xb1ed4789…` | no | **Textile API key** | real swap; automation not built |
+| Hire: pay links + receipts | yes | **no pay-link payment yet** | API tests | no | not yet on mainnet |
+| Hire: missed-payment alert | yes | n/a (offchain) | API tests | no | real logic |
+| Hire: repair wallet to approved garage | yes | yes `0xfcbacb47…` | script | no | real |
+| Shop: supplier payment within caps | yes | yes `0x98065b8f…` | script | no | real |
+| Shop: over-cap blocked / waits for approval | yes | revert `0xee96efc3…` | script + tests | no | real |
+| Telegram alerts, /hold, /approve | yes | n/a | tests; live bot answers | bot token (set) | real |
+| Guardian chat (free wording) | yes | n/a | tests + live | model key (set, Fortytwo) | real; model never decides money |
+| Guardian Memory (reminders, Coming up) | yes | n/a | tests + live check | no | real |
+| Invoice photo reading | yes | n/a | tests | model key (set) | real |
+| x402 / Self Agent ID service | no | no | no | — | not built (D46) |
+
+Blockers outside code: 0 independent users so far; no pay link paid on mainnet; no Textile payout to a recipient outside the team; no MiniPay phone test; Textile API key for automatic conversion (Maris creates it).
+
+### Strongest demo, from what actually works today
+
+1. Guardian chat: owner says "Ade pays every Friday 35k": a reminder is saved and shows in Coming up (live).
+2. Owner funds: USD₮ → cNGN through Textile, tagged (mainnet, owner signs the quote).
+3. Operator (garage or supplier) asks to be paid; the engine checks payee, caps and fee allowance; the agent pays through C1 under the Altana session without the owner signing (mainnet `0xfcbacb47…`).
+4. Over-cap or unapproved payee: refused onchain; Telegram says why (mainnet `0xee96efc3…`, PayeeNotAllowed log).
+5. Diaspora stage: verifier signs, agent releases to the fixed contractor (mainnet `0x4c473297…`).
+6. Owner revokes in one tx; the next payment is refused (mainnet `0xf899433c…`).
+
+The ideal loop the reviewer described (remember → validate → convert → pay → reconcile → notify) runs today except the automatic conversion step, which needs the Textile API key; the conversion is shown as an owner-signed swap instead.
+
 ## Autonomous execution (delegated Altana authority, no per-payment owner signature)
 
 | What | Status | Evidence |

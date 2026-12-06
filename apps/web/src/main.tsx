@@ -4,7 +4,7 @@ import { getAddress, isAddress, type Address, type Hex } from "viem";
 import "./styles.css";
 import { api, balanceOf, config, connectFundingWallet, fundingWallet, hasInjectedWallet, isMiniPay, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
 import { Landing } from "./landing";
-import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, payRefund, sendToOwnWallet, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
+import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, AGENT_FEE_CAP_CELO, payRefund, sendToOwnWallet, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
 const REPORT = "https://github.com/Stella112/tendr/issues/new";
 
@@ -174,6 +174,9 @@ function MandateView({ id }: { id: string }) {
   return <div className="card">{d && <><h1>{d.label}</h1>
     <div className="row"><span>Per payment</span><b>{fmt(d.per_payment_cap)} cNGN</b></div>
     <div className="row"><span>Per {d.period}</span><b>{fmt(d.period_cap)} cNGN</b></div>
+    {d.onchain && <div className="row"><span>Used this {d.period}</span><b>{fmt(d.onchain.spent)} of {fmt(d.period_cap)} cNGN</b></div>}
+    {d.onchain && <div className="row"><span>{d.period === "day" ? "Daily" : "Weekly"} cap resets</span><span>{d.onchain.resetsText}</span></div>}
+    {d.onchain?.revoked ? <div className="row"><span>Onchain</span><b>Revoked</b></div> : d.onchain?.paused ? <div className="row"><span>Onchain</span><b>Paused</b></div> : null}
     <div className="row"><span>Ask owner above</span><b>{fmt(d.approval_threshold)} cNGN</b></div>
     <div className="row"><span>Operator</span><code>{short(d.operator)}</code></div>
     <div className="row"><span>Invoice required</span><span>{d.require_invoice ? "Yes" : "No"}</span></div>
@@ -644,6 +647,7 @@ function AgentKey({ data }: { data: ReturnType<typeof useOwnerData> }) {
     {s && !s.revoked ? <p>Active until <b>{new Date(s.expiry * 1000).toLocaleString()}</b>. It can only pay through tendr's rules: approved payees, your caps, stages your verifier signed.</p> : <p className="mut">{s?.revoked ? "Switched off." : "Not given yet."} The agent can only call tendr's payment contract, never move your money directly.</p>}
     {(!s || s.revoked) && <button disabled={g.busy} onClick={() => g.run(() => grantAgent(7).then((t) => { data.reload(); return t; }))}>{g.busy ? "Granting…" : "Grant agent key (7 days)"}</button>}
     {s && !s.revoked && <button className="danger" disabled={g.busy} onClick={() => g.run(() => revokeAgent().then((t) => { data.reload(); return t; }))}>{g.busy ? "Revoking…" : "Revoke agent key (one transaction)"}</button>}
+    <p className="mut">Limits checked onchain: the agent can call only tendr's payment contract, and can spend at most {AGENT_FEE_CAP_CELO} CELO a day on network fees from your wallet (resets 1 AM WAT). Changing a mandate's caps or payees happens in the contract and keeps this key; giving the agent new kinds of action needs a new key. Keys given before 6 Dec have a 1 CELO daily fee limit: revoke and grant again to raise it.</p>
     {g.res && <Ok>Done. <Tx h={g.res} /></Ok>}<Err m={g.err} /></div>;
 }
 

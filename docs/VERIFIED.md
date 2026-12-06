@@ -247,3 +247,8 @@ USDT -> X on Celo, min sell 1 USDT for all; max sell right now: cNGN 25,669 USDT
 - Quote rfq_qFISYHdRZGPQ29EX (TakerControl signed by the test owner key, standing in for an API key): 1 USDT -> 1463.263316 cNGN, approval.to = USDT, swap.to = reactor.
 - **Session-key swap CONFIRMED:** `0xb1ed4789ed4d1f0371e7634fa74f07890dd2b35fe2b98ebc160fb77b53b94af7`, submit HTTP 200, verifyTx codes `altana`, `celo_a31db52de193`. Wallet: -1.008342 USDT (1 + fee), +1463.263316 cNGN. Revoke `0x4317f24e50d7d21a0680faa3d399aed824350d8147bf225d43cfe5ca1d0ea272`.
 - Open: an automatic flow also needs the quote without the owner's signature, i.e. a Textile API key with `trades:write` (none in .env). cNGN->USDT by session not run (wallet lacked the 1,458.89 cNGN minimum; it now holds ~1,954 cNGN).
+
+## V24 Session expiry and fee cap on mainnet (6 Dec 2026)
+- Script `scripts/session-limits-spike.ts`, log `docs/evidence-session-limits.log`. Test owner 0xeE74…ef9A, only call allowed `USDT.approve(vault executor, 0)` (moves no money).
+- Session granted `0x2742f51192bd06d7af0a81546b733e50baffbd2734e3a4e3b0813b49b8f54656` with a 150 s expiry; used before expiry `0x7a5dbd92be4720ba9605f46e6c4bc375adc2521aa64bad102f23d3fa069ddc7a` (both mined, status success); 30 s after expiry (block time 1796589502 > 1796589473) the relay refused it: `session_expired`. No revoke was sent.
+- Fee cap (feeSpendLimit 1 wei CELO): NOT RUN. The grant was refused with "quote has asset deficits": the wallet had 0.154 CELO left. SDK source (sessions.d.ts) says feeSpendLimit is a daily spend cap per fee token in the session's permissions; errors.js maps `ExceededSpendLimit` 0x9054c912 to `spend_limit_exceeded`. Unverified on mainnet.

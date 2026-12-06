@@ -1,0 +1,6 @@
+2026-12-06T20:35:23.721Z wallet 0xeE74ba886b522bC62415476B9A9B3363C925ef9A CELO 353834133135644893
+2026-12-06T20:35:43.777Z (a) grant status=granted expiry=2026-12-06T20:37:53.000Z legs=["0x2742f51192bd06d7af0a81546b733e50baffbd2734e3a4e3b0813b49b8f54656"]
+2026-12-06T20:35:53.091Z (a) before expiry {"ok":true,"txHash":"0x7a5dbd92be4720ba9605f46e6c4bc375adc2521aa64bad102f23d3fa069ddc7a","statusCode":200}
+2026-12-06T20:35:53.092Z (a) waiting 150 s past expiry, no revoke
+2026-12-06T20:38:24.463Z (a) after expiry (block time 1796589502 > expiry 1796589473: true) {"ok":false,"code":"session_expired","message":"This session expired at 20:37 UTC. Grant a new session to continue."}
+2026-12-06T20:39:08.000Z (b) NOT RUN: grant refused by the relay with 'quote has asset deficits' (test wallet left with 0.154 CELO after (a)). Fee-cap enforcement is not yet shown on mainnet.

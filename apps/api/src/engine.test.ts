@@ -56,6 +56,11 @@ describe("payment rules", () => {
     const a = req(1, 50n);
     expect(e.settle(a.requestId, { ok: false, message: "0xa0a30653. Try again" }).reason).toBe("PayeeNotAllowed");
   });
+  it("says plainly when the session's daily fee allowance is used up", () => {
+    const a = req(1, 50n);
+    const r = e.settle(a.requestId, { ok: false, code: "spend_limit_exceeded", message: "ExceededSpendLimit 0x9054c912" });
+    expect(r.state).toBe("Failed"); expect(r.reason).toMatch(/network-fee allowance.*nothing was paid/);
+  });
   it("audits every transition", () => { req(1, 50n); req(2, 500n); expect(e.audit.map((x) => x.kind)).toEqual(["Requested", "Approved", "Requested", "Blocked"]); });
 });
 

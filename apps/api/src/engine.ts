@@ -104,13 +104,16 @@ export class Engine {
   }
 
   /** Called with the relay outcome. Decodes C1 revert selectors into reasons. */
-  settle(requestId: Hex, outcome: { ok: true; txHash: Hex } | { ok: false; message: string }) {
+  settle(requestId: Hex, outcome: { ok: true; txHash: Hex } | { ok: false; message: string; code?: string }) {
     const r = this.requests.get(requestId);
     if (!r || r.state !== "Approved") throw new Error("only an approved request can settle");
     if (outcome.ok) { r.state = "Paid"; r.txHash = outcome.txHash; this.log("Paid", requestId, `${r.amount} to ${r.payee}`, outcome.txHash); }
     else {
       const sel = outcome.message.match(/0x[0-9a-f]{8}/i)?.[0]?.toLowerCase();
-      r.state = "Failed"; r.reason = (sel && C1_ERRORS[sel]) || outcome.message.slice(0, 200);
+      r.state = "Failed";
+      r.reason = outcome.code === "spend_limit_exceeded"
+        ? "the agent used up today's network-fee allowance (resets at 1 AM WAT); nothing was paid"
+        : (sel && C1_ERRORS[sel]) || outcome.message.slice(0, 200);
       this.log("Failed", requestId, r.reason);
     }
     return r;

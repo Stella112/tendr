@@ -22,7 +22,7 @@ export async function grantAgentSession(client: AltanaClient, p: { ownerKey: Hex
   const wallet = await client.createWallet({ signer: admin });
   const res = await client.grantSession({
     wallet, signer: admin, sessionSigner: signerFromPrivateKey(p.sessionKey), expiry: p.expiry,
-    feeToken: NATIVE_TOKEN, register: false, permissions: agentPermissions(p.c1),
+    feeToken: NATIVE_TOKEN, feeSpendLimit: 5n * 10n ** 18n, register: false, permissions: agentPermissions(p.c1),
   });
   return { wallet, session: res, serialized: serializeSession(res), status: res.status, legs: res.legs };
 }

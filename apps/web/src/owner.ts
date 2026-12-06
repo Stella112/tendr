@@ -89,11 +89,15 @@ function agentSigner(address: Address, publicKey: Hex) {
   return { type: "privateKey" as const, address, publicKey, signDigest: async () => { throw new Error("the agent signs on the server"); } };
 }
 
+/** The agent's daily network-fee allowance in CELO, enforced onchain by the session (Altana default is 1 CELO). */
+export const AGENT_FEE_CAP_CELO = 5;
+const AGENT_FEE_CAP = BigInt(AGENT_FEE_CAP_CELO) * 10n ** 18n;
+
 export async function grantAgent(days: number) {
   const { client, signer, wallet, c } = await ctx();
   const k = await api(`/api/agent-key/${wallet.address}`);
   const res = await client.grantSession({ wallet, signer, sessionSigner: agentSigner(k.sessionAddress, k.sessionPublicKey) as never,
-    expiry: Math.floor(Date.now() / 1000) + days * 86400, register: false, feeToken: NATIVE_TOKEN,
+    expiry: Math.floor(Date.now() / 1000) + days * 86400, register: false, feeToken: NATIVE_TOKEN, feeSpendLimit: AGENT_FEE_CAP,
     permissions: { calls: [{ to: c.c1, signature: "pay(uint256,address,uint256,bytes32)" }, { to: c.c1, signature: "releaseStage(uint256,uint256,bytes)" }], spend: [] } });
   if (res.status !== "granted") throw new Error(`grant failed: ${JSON.stringify(res.legs)}`);
   const tx = res.legs?.[0]?.transactionHash;

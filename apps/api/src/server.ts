@@ -146,7 +146,15 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   app.get("/api/mandates/:id", async (req: any) => {
     const m = db.prepare("SELECT * FROM mandates WHERE id = ?").get(req.params.id) as any;
     if (!m) throw new HttpError(404, "mandate not found");
-    return { ...m, payees: db.prepare("SELECT address, label FROM payees WHERE mandate_id = ?").all(m.id) };
+    let onchain: any = null;
+    try { // C1 periods roll from mandate creation, not midnight: read them onchain so the owner sees the real reset time
+      const r = await pc.readContract({ address: opts.c1, abi: C1_ABI, functionName: "mandates", args: [BigInt(m.c1_id)] }) as any[];
+      const start = Number(r[6]), len = Number(r[4]), now = Math.floor(Date.now() / 1000);
+      const k = len > 0 && now >= start + len ? Math.floor((now - start) / len) : 0;
+      const resets = start + (k + 1) * len;
+      onchain = { spent: k > 0 ? "0" : String(r[7]), resets, resetsText: whenText(resets), paused: r[8], revoked: r[9] };
+    } catch { /* chain read failed: the page shows caps without the reset time */ }
+    return { ...m, onchain, payees: db.prepare("SELECT address, label FROM payees WHERE mandate_id = ?").all(m.id) };
   });
   app.get("/api/projects/:id", async (req: any) => {
     const p = db.prepare("SELECT * FROM projects WHERE id = ?").get(req.params.id) as any;
@@ -236,7 +244,7 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       return r2j(r);
     }
     const out = await agent.pay(m.wallet, m.c1MandateId, r.payee, r.amount, requestId);
-    e.settle(requestId, out.ok ? { ok: true, txHash: out.txHash } : { ok: false, message: out.message });
+    e.settle(requestId, out.ok ? { ok: true, txHash: out.txHash } : { ok: false, message: out.message, code: out.code });
     const s = e.requests.get(requestId)!; saveRequest(db, s);
     const label = (m.payees.get(lc(r.payee)) ?? r.payee) + (r.invoice ? ` (invoice ${r.invoice.number})` : "");
     if (s.state === "Paid") await alert(db, m.owner, "Paid", requestId, `Paid ${fmt(r.amount)} ${sym(m.token)} to ${label}.`, s.txHash);
