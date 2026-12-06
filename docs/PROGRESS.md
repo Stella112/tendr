@@ -54,3 +54,4 @@
 - 6 Dec ~23:50 GMT: D56 clear one-time setup text and Add CELO; Maris's wallet 0x95e6…3f6D found not yet set up (no code, nonce 0).
 - 6 Dec ~23:45 GMT: D57 pay links and operator links shown large with Copy / Share / Open; Book tab lists them with expected amount and next due.
 - 6 Dec ~23:55 GMT: D58 naira pay links payable in USD₮ at Textile's rate (default in MiniPay); V26 MiniPay finding. Tests: API 163, packages 19.
+- 6 Dec ~23:55 GMT: G5 pass: keke link paid in USD₮ from MiniPay, tagged, 0x37b87dfe…; receipt and Telegram alert received.
