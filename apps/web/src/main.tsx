@@ -521,7 +521,7 @@ function Pay({ id }: { id: string }) {
     return () => clearTimeout(t);
   }, [d, usd, amt]);
   const inUsd = !!(d?.usdAlt && usd);
-  const usdShow = q ? (Number(q.usdt) / 1e6).toFixed(2) : "";
+  const usdShow = q ? fmt(q.usdt) : "";
   return <div className="card">{d && <><h1>{d.label}</h1><p className="mut">You pay the owner's wallet directly: <code>{short(d.owner)}</code></p>
     <Field label={`Amount (${d.symbol})`} value={amt} set={setAmt} type="number" />
     {d.usdAlt && <div className="seg" style={{ margin: "8px 0" }}>
