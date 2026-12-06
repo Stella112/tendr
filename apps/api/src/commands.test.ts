@@ -22,7 +22,7 @@ describe("Guardian commands", () => {
   });
   it("refuses unknown payees, missing amounts and dollars", () => {
     expect(p("pay Tunde 500").reason).toMatch(/No approved payee/);
-    expect(p("pay Mama Bisi Stores").reason).toMatch(/No amount/);
+    expect(p("pay Mama Bisi Stores")).toMatchObject({ kind: "unclear", followUp: true, reason: "How much should I pay Mama Bisi Stores?" });
     expect(p("pay Mama Bisi Stores 20 dollars").reason).toMatch(/naira/);
   });
   it("records a sale from a total or a unit price, or the item's set price", () => {
@@ -57,5 +57,47 @@ describe("Guardian commands", () => {
     expect(withM(`add garage Iya Oja ${B}`, two)).toMatchObject({ kind: "addPayee", mandateId: "m2" });
     expect(withM(`add supplier Ade ${B}`, [])).toMatchObject({ kind: "unclear" });
     expect(p("add item rice, bags, sell at 4,500, restock at 5")).toMatchObject({ kind: "addItem", name: "rice", unit: "bags", sellPrice: "4500000000", restockAt: 5 });
+  });
+});
+
+describe("Guardian commands: Diaspora, Hire, money questions, Pidgin, follow-ups", () => {
+  const C = "0x" + "c".repeat(40), V = "0x" + "d".repeat(40);
+  const full = { ...ctx, projects: [{ id: "p_1", name: "Mum's house" }, { id: "p_2", name: "Shop roof" }], agreements: [{ id: "a1", asset: "Keke 003" }] };
+  const q = (t: string, c: any = full) => parseCommand(t, c) as any;
+  it("creates a project with fixed contractor, verifier and 2 to 4 stages", () => {
+    const r = q(`create project Mum's house: contractor ${C}, verifier ${V}, stages foundation 2.4m, walls 3,000,000, roof 3.6m`);
+    expect(r).toMatchObject({ kind: "project", name: "Mum's house", contractor: C, verifier: V, amounts: ["2400000000000", "3000000000000", "3600000000000"], days: 90 });
+    expect(r.summary).toMatch(/total ₦9,000,000/);
+    expect(q(`create project X: contractor ${C}, verifier ${V}, stages 1m for 30 days`)).toMatchObject({ kind: "unclear", followUp: true });
+    expect(q(`create project X: contractor ${C}, stages 1m, 2m`)).toMatchObject({ kind: "unclear", followUp: true });
+    expect(q(`create project X: contractor ${C}, verifier ${C}, stages 1m, 2m`).reason).toMatch(/two different people/);
+    expect(q(`create project X: contractor ${C}, verifier ${V}, stages 1m, 2m, 120 days`)).toMatchObject({ amounts: ["1000000000000", "2000000000000"], days: 120 });
+  });
+  it("project status, hold and resume by name", () => {
+    expect(q("how far Mum's house")).toEqual({ kind: "projectStatus", projectId: "p_1" });
+    expect(q("how far with the project")).toEqual({ kind: "projectStatus", projectId: null });
+    expect(q("hold shop roof")).toMatchObject({ kind: "hold", projectId: "p_2", held: true });
+    expect(q("resume Mum's house")).toMatchObject({ kind: "hold", projectId: "p_1", held: false });
+    expect(q("hold it").reason).toMatch(/Which project/);
+    expect(q("hold it", { ...ctx, projects: [{ id: "p_1", name: "Mum's house" }] })).toMatchObject({ kind: "hold", projectId: "p_1" });
+  });
+  it("hire: pay-in links, who owes, agreement progress", () => {
+    expect(q("daily pay-in for Keke 003, 9,500")).toMatchObject({ kind: "paylink", label: "Keke 003", every: "day", amount: "9500000000" });
+    expect(q("create weekly pay link for Bus 1")).toMatchObject({ kind: "paylink", label: "Bus 1", every: "week", amount: null });
+    expect(q("who owes me")).toEqual({ kind: "owing" });
+    expect(q("how far Keke 003")).toEqual({ kind: "agreementStatus", agreementId: "a1" });
+    expect(q("pay Mama Bisi Stores 2000 in cash").kind).toBe("pay");
+  });
+  it("money questions: surplus and dollar conversion", () => {
+    expect(q("how much can I withdraw")).toEqual({ kind: "surplus" });
+    expect(q("convert 50 dollars to naira")).toEqual({ kind: "fund", usdt: "50000000" });
+  });
+  it("reads common Pidgin", () => {
+    expect(q("abeg pay Mama Bisi Stores 15k for invoice 12")).toMatchObject({ kind: "pay", amount: "15000000000", invoiceNumber: "12" });
+    expect(q("send money give Ade Foods 2000")).toMatchObject({ kind: "pay", payeeLabel: "Ade Foods Ltd" });
+    expect(q("who never pay today")).toEqual({ kind: "owing" });
+    expect(q("wetin I spend this week")).toMatchObject({ kind: "report", period: "week" });
+    expect(q("I don sell 3 bags of rice for 13,500")).toMatchObject({ kind: "sale", qty: 3 });
+    expect(q("how e dey for Mum's house")).toEqual({ kind: "projectStatus", projectId: "p_1" });
   });
 });

@@ -63,7 +63,7 @@ function OwnerSetup({ done }: { done: () => void }) {
       <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return null as any; })}>Use this key</button>
       <Err m={a.err} />
     </>}
-    <p className="mut">A new wallet on Celo needs about 11 CELO once, for its onchain registration on its first action, plus small fees for each action (0.1–0.3 CELO in our tests).</p>
+    <p className="mut">A new wallet pays a one-time $0.50 registration fee to Altana, charged in CELO at the live price (about 11 CELO today, plus about 1 CELO in relay fees). Hold that much on its first action. Later actions cost about 0.1–0.3 CELO.</p>
   </div>;
 }
 
@@ -498,25 +498,12 @@ function useOwnerData() {
 function attention(d: any, mode: Mode) {
   const out: { ic: string; t: string; s: string; href?: string; kind?: "info" }[] = [];
   if (!d) return out;
-  const o = d.o; const now = Date.now() / 1000;
+  const o = d.o;
   if (d.celo < 300000000000000000n) out.push({ ic: "⛽", t: "Add a little CELO", s: "Your wallet needs CELO for network fees.", href: "#/app/wallet" });
-  if (!o.session || o.session.revoked) out.push({ ic: "🔑", t: "Agent is switched off", s: "Give the agent a limited key so it can pay inside your rules.", href: "#/app/guardian" });
-  else if (o.session.expiry - now < 48 * 3600) out.push({ ic: "⌛", t: "Agent key expires soon", s: new Date(o.session.expiry * 1000).toLocaleString(), href: "#/app/guardian" });
   if (!o.telegramLinked) out.push({ ic: "💬", t: "Get alerts on Telegram", s: "Link @tendragentbot in 30 seconds.", href: "#/app/guardian", kind: "info" });
-  const pend = o.requests.filter((r: any) => r.state === "PendingApproval");
-  if (pend.length) out.push({ ic: "⏳", t: `${pend.length} payment${pend.length > 1 ? "s" : ""} waiting for you`, s: "Approve or leave them.", href: "#/app/guardian" });
   if (mode === "shop") {
     const c = o.credits.filter((x: any) => x.state === "PendingApproval").length + o.refunds.filter((x: any) => x.state === "PendingApproval").length;
     if (c) out.push({ ic: "🧾", t: `${c} credit sale or refund to decide`, s: "Staff asked for your approval.", href: "#/shop" });
-  }
-  if (mode === "hire") for (const g of o.agreements ?? []) {
-    if (g.progress.status === "Overdue") out.push({ ic: "🚨", t: `${g.asset}: payment overdue`, s: `${fmt(g.progress.arrears)} ${g.symbol} behind`, href: `#/a/${g.id}` });
-    else if (!g.confirmed) out.push({ ic: "✍️", t: `${g.asset}: waiting for the operator to sign`, s: "Send them the agreement link.", href: `#/a/${g.id}`, kind: "info" });
-  }
-  if (mode === "diaspora") for (const p of o.projects) {
-    const cl = p.stages.find((x: any) => x.state === "Claimed");
-    if (cl) out.push({ ic: "🔨", t: `${p.name}: stage ${cl.idx + 1} finished`, s: "Waiting for your verifier to confirm.", href: `#/project/${p.id}`, kind: "info" });
-    if (p.held) out.push({ ic: "⏸️", t: `${p.name} is on hold`, s: "No releases until you resume.", href: `#/project/${p.id}`, kind: "info" });
   }
   return out;
 }
@@ -556,9 +543,8 @@ function HomeTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerD
     <div className="hero"><div className="lbl">{mode === "diaspora" ? "Money for projects at home" : mode === "hire" ? "Money from your assets" : "Shop money"}</div>
       <div className="num">₦{d ? fmt(d.cngn) : "…"}</div>
       <div className="sub"><span>${d ? fmt(d.usdt) : "…"} USD₮</span>{prot && <span>₦{fmt((BigInt(prot.balance ?? 0) - BigInt(prot.surplus ?? 0)).toString())} protected</span>}</div></div>
-    <GuardianChat o={d?.o} onDone={data.reload} />
+    <GuardianChat o={d?.o} wallet={w} mode={mode} extra={att} onDone={data.reload} />
     <div className="qa">{QUICK[mode].map((q) => <a key={q.t} href={q.href(w)}><span>{q.ic}</span>{q.t}</a>)}<a href="#" onClick={(e) => { e.preventDefault(); setSheet(true); }}><span /> More</a></div>
-    {!!att.length && <><div className="sec-h"><h2>Needs attention</h2></div>{att.map((a) => <a key={a.t} href={a.href} style={{ textDecoration: "none", color: "inherit" }}><div className={`att ${a.kind ?? ""}`}><span className="ic">{a.ic}</span><div><b>{a.t}</b><div className="mut">{a.s}</div></div></div></a>)}</>}
     <div className="sec-h"><h2>{mode === "diaspora" ? "Projects" : mode === "hire" ? "Assets" : "Shop"}</h2><a href="#/app/book">Book ›</a></div>
     {items.length ? items.map((x: any) => <a key={x.href} className="tile" href={x.href}><span className="ic">{x.ic}</span><span className="grow"><b>{x.t}</b><span className="mut">{x.s}</span></span><span className="chev">›</span></a>)
       : d && <a className="tile" href={PRIMARY[mode].href}><span className="ic">＋</span><span className="grow"><b>Nothing here yet</b><span className="mut">{PRIMARY[mode].t}</span></span></a>}
@@ -629,23 +615,44 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
   </>;
 }
 
-type Said = { who: "you" | "guardian"; text: string; confirm?: { text: string; onchain?: any } };
-function examples(o: any): string[] {
-  const payee = o?.mandates?.flatMap((m: any) => m.payees ?? [])[0]?.label;
-  const ex = o?.mandates?.length
-    ? [payee ? `pay ${payee} 2,000 for invoice 12` : "add supplier Ade Foods 0x…", "add item rice, bags, sell at 4,500, restock at 5", "sold 3 bags of rice for 13,500", "how much went out this week"]
-    : ["set up shop: staff 0x…, supplier Mama Bisi 0x…, 5,000 per payment, 20,000 a week", "add item rice, bags, sell at 4,500, restock at 5", "how much came in this week"];
-  return ex;
-}
-function GuardianChat({ o, onDone }: { o: any; onDone: () => void }) {
+type Act = { label: string; fill?: string; href?: string; share?: string };
+type Said = { who: "you" | "guardian"; text: string; bad?: boolean; confirm?: { text: string; onchain?: any }; acts?: Act[]; nid?: string };
+const EXAMPLES: Record<Mode, (o: any) => string[]> = {
+  shop: (o) => {
+    const payee = o?.mandates?.filter((m: any) => m.mode === "shop").flatMap((m: any) => m.payees ?? [])[0]?.label;
+    return o?.mandates?.some((m: any) => m.mode === "shop")
+      ? [payee ? `pay ${payee} 2,000 for invoice 12` : "add supplier Ade Foods 0x…", "sold 3 bags of rice for 13,500", "how much can I withdraw", "who owes me"]
+      : ["set up shop: staff 0x…, supplier Mama Bisi 0x…, 5,000 per payment, 20,000 a week", "add item rice, bags, sell at 4,500, restock at 5", "how much came in this week"];
+  },
+  hire: (o) => [
+    "daily pay-in for Keke 003, 9,500",
+    ...(o?.agreements?.[0] ? [`how far ${o.agreements[0].asset}`] : []),
+    "who never pay today",
+    o?.mandates?.some((m: any) => m.mode === "vehicle") ? "how much went out this week" : "set up repairs: driver 0x…, garage Mama Ngozi Motors 0x…, 20,000 per payment, 50,000 a week"],
+  diaspora: (o) => o?.projects?.length
+    ? [`how far ${o.projects[0].name}`, `hold ${o.projects[0].name}`, "convert 50 dollars to naira", "how much can I withdraw"]
+    : ["create project Mum's house: contractor 0x…, verifier 0x…, stages 2,400,000, 3,000,000, 3,600,000", "convert 50 dollars to naira"],
+};
+const hour = () => { const h = new Date().getHours(); return h < 12 ? "Good morning." : h < 17 ? "Good afternoon." : "Good evening."; };
+const GONE = "tendr.dismissed";
+/** Server links may be bare paths ("/#/pay/x") when it has no public address; make them full links for sharing. */
+const abs = (t: string) => t.replace(/(^|[\s(:])\/#\//g, `$1${location.origin}/#/`);
+const gone = (): string[] => { try { return JSON.parse(localStorage.getItem(GONE) ?? "[]"); } catch { return []; } };
+
+function GuardianChat({ o, wallet, mode, extra, onDone }: { o: any; wallet: string; mode: Mode; extra?: { ic: string; t: string; s: string; href?: string; kind?: "info" }[]; onDone: () => void }) {
   const [text, setText] = useState(""); const [log, setLog] = useState<Said[]>([]); const [listening, setListening] = useState(false); const a = useAction<any>();
+  const [pending, setPending] = useState<string | null>(null); const [hidden, setHidden] = useState<string[]>(gone);
+  const g = useLoad(() => api(`/api/owner/${wallet}/guardian`), [wallet, o]);
   const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-  const add = (x: Said) => setLog((l) => [...l, x].slice(-20));
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [log.length, a.busy]);
+  const add = (x: Said) => setLog((l) => [...l, { ...x, text: abs(x.text) }].slice(-20));
+  const end = useRef<HTMLDivElement>(null); const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (log.length) end.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [log.length, a.busy]);
+  const history = () => log.slice(-6).map((x) => ({ who: x.who, text: x.text.slice(0, 300) }));
   const send = (t: string) => { if (!t.trim()) return; add({ who: "you", text: t }); setText("");
-    a.run(async () => { const r = await api("/api/guardian", await ownerSigned("guardian", { text: t }));
-      add({ who: "guardian", text: r.reply, confirm: r.needsConfirm ? { text: r.understood ?? t, onchain: r.onchain ? r.action : undefined } : undefined }); return r; }); };
+    a.run(async () => { const r = await api("/api/guardian", await ownerSigned("guardian", { text: t, pending, history: history() }));
+      setPending(r.kind === "unclear" && r.followUp ? r.followUp : null);
+      add({ who: "guardian", text: r.reply, acts: r.href ? [{ label: r.hrefLabel ?? "Open", href: r.href }] : undefined,
+        confirm: r.needsConfirm ? { text: r.understood ?? t, onchain: r.onchain ? r.action : undefined } : undefined }); return r; }); };
   const clear = (i: number) => setLog((l) => l.map((x, j) => (j === i ? { ...x, confirm: undefined } : x)));
   const confirm = (c: NonNullable<Said["confirm"]>, i: number) => { clear(i);
     a.run(async () => {
@@ -658,29 +665,49 @@ function GuardianChat({ o, onDone }: { o: any; onDone: () => void }) {
         const x = c.onchain; add({ who: "guardian", text: "Confirm in your wallet. This sends one transaction." });
         const tx = await addPayeeOnchain({ mandateId: x.mandateId, c1Id: x.c1Id, address: x.address, label: x.label });
         add({ who: "guardian", text: `Done. ${x.label} is approved on "${x.mandateLabel}".\nTransaction: ${scan(tx)}` });
+      } else if (c.onchain?.kind === "project") {
+        const x = c.onchain; add({ who: "guardian", text: "Confirm in your wallet. This sends one transaction." });
+        const r = await createProject({ name: x.name, contractor: x.contractor, verifier: x.verifier, amounts: x.amounts.map((v: string) => BigInt(v)), days: x.days });
+        add({ who: "guardian", text: `Done. "${x.name}" is set up with ${x.amounts.length} stages. Send the contractor ${location.origin}/#/claim/${r.id} and the verifier ${location.origin}/#/verify/${r.id}. Fund it in dollars when you are ready.\nTransaction: ${scan(r.tx)}`, acts: [{ label: "Fund in dollars", href: "#/fund" }] });
       } else {
-        const r = await api("/api/guardian", await ownerSigned("guardian", { text: c.text, confirm: true, nonce: crypto.randomUUID() })); add({ who: "guardian", text: r.reply });
+        const r = await api("/api/guardian", await ownerSigned("guardian", { text: c.text, confirm: true, nonce: crypto.randomUUID() }));
+        add({ who: "guardian", text: r.reply, acts: r.href ? [{ label: r.hrefLabel ?? "Open", href: r.href }] : undefined });
       }
       onDone(); return true;
     });
   };
   const cancel = (i: number) => { clear(i); add({ who: "guardian", text: "Cancelled. Nothing was done." }); };
+  const hide = (id: string) => { const n = [...hidden, id].slice(-200); localStorage.setItem(GONE, JSON.stringify(n)); setHidden(n); };
+  const act = (x: Act) => {
+    if (x.fill) { setText(x.fill); box.current?.focus(); }
+    else if (x.share) window.open(`https://wa.me/?text=${encodeURIComponent(abs(x.share))}`, "_blank", "noopener");
+    else if (x.href) location.hash = x.href.replace(/^#/, "");
+  };
   const listen = () => {
     const rec = new SR(); rec.lang = "en-NG"; rec.interimResults = false; rec.maxAlternatives = 1;
     rec.onresult = (e: any) => send(e.results[0][0].transcript);
     rec.onerror = (e: any) => a.run(async () => { throw new Error(e.error === "not-allowed" ? "Microphone permission was refused. Type it instead." : `Could not hear that (${e.error}). Type it instead.`); });
     rec.onend = () => setListening(false); setListening(true); rec.start();
   };
+  const nudges: Said[] = [
+    ...(g.d?.nudges ?? []).filter((n: any) => (n.mode === "all" || n.mode === mode) && !hidden.includes(n.id))
+      .map((n: any) => ({ who: "guardian" as const, text: n.text, bad: n.tone === "bad", acts: n.actions, nid: n.id })),
+    ...(extra ?? []).filter((x) => !hidden.includes(`x-${x.t}`)).map((x) => ({ who: "guardian" as const, text: `${x.t}. ${x.s}`, acts: x.href ? [{ label: "Open", href: x.href }] : [], nid: `x-${x.t}` })),
+  ];
+  const Msg = ({ x, i }: { x: Said; i: number }) => <div className={`msg ${x.who}${x.bad ? " bad" : ""}`}><Linkified text={x.text} />
+    {x.confirm && <div className="row2"><button disabled={a.busy} onClick={() => confirm(x.confirm!, i)}>{x.confirm.onchain ? "Review and sign" : "Do it"}</button><button className="secondary" disabled={a.busy} onClick={() => cancel(i)}>Cancel</button></div>}
+    {(!!x.acts?.length || x.nid) && <div className="row2">{x.acts?.map((y) => <button key={y.label} className={y.fill ? "" : "secondary"} onClick={() => act(y)}>{y.label}</button>)}
+      {x.nid && <button className="secondary" onClick={() => hide(x.nid!)}>Not now</button>}</div>}</div>;
   return <section className="chat">
-    <div className="msg guardian">Hi. Tell me what to do: set up a shop or repair wallet, approve a supplier, pay someone, record a sale or stock, or ask how money and stock are doing. I show you every payment or change before it happens.</div>
-    {!log.length && <div className="chips">{examples(o).map((x) => <button key={x} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>}
-    {log.map((x, i) => <div key={i} className={`msg ${x.who}`}><Linkified text={x.text} />
-      {x.confirm && <div className="row2"><button disabled={a.busy} onClick={() => confirm(x.confirm!, i)}>Do it</button><button className="secondary" disabled={a.busy} onClick={() => cancel(i)}>Cancel</button></div>}</div>)}
+    <div className="msg guardian">{hour()} {g.d?.greeting ?? ""} {nudges.length ? `${nudges.length === 1 ? "One thing needs" : `${nudges.length} things need`} your attention.` : "Nothing needs you right now."}</div>
+    {nudges.map((x, i) => <Msg key={x.nid ?? i} x={x} i={-1} />)}
+    {!log.length && <div className="chips">{EXAMPLES[mode](o).map((x) => <button key={x} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>}
+    {log.map((x, i) => <Msg key={i} x={x} i={i} />)}
     {a.busy && <div className="msg guardian mut">Working…</div>}
     {a.err && <div className="msg guardian bad">{a.err} <a href={REPORT} target="_blank" rel="noreferrer">Report a problem</a></div>}
     <div ref={end} />
     <form className="ask" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Tell Guardian…" aria-label="Instruction for Guardian" />
+      <input ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder={pending ? "Answer Guardian…" : "Tell Guardian what to do…"} aria-label="Instruction for Guardian" />
       {SR && <button type="button" className="secondary" disabled={listening || a.busy} onClick={listen} aria-label="Speak">{listening ? "…" : <Ico n="mic" />}</button>}
       <button type="submit" disabled={a.busy || !text.trim()} aria-label="Send"><Ico n="send" /></button>
     </form>

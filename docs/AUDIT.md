@@ -19,18 +19,20 @@ Facts that apply to everything below:
 | Automatic restock order (standing order, then agent pays when stock hits the level) | Built, tested | D40, inventory/API tests. Never run on mainnet |
 | Owner-typed Guardian payment | Built, tested | The owner taps "Do it", which signs an API message (passkey or key). It is **not** an onchain owner signature: the agent's session key sends the tx |
 
-## Guardian (chat)
+## Guardian (chat), updated after D48
 
 | What | Status |
 |---|---|
-| Shop setup, repair-wallet setup, add supplier, add item, pay approved payee, record sale, stock in, stock level, money in/out report | Built, tested (fixed rules, no model). Onchain setup from chat not run on mainnet |
-| Free wording rewritten by a model | Needs key (Anthropic only today; off on the live server) |
-| Nigerian Pidgin | Missing (fixed rules are English; the model path would need examples) |
-| Follow-up questions when information is missing | Partial: rules reply with what is missing; no memory of the previous turn |
-| Conversation context across turns | Missing |
-| Diaspora by chat (create project, stages, verifier, fund/convert, project status, hold/release) | Missing (all done through pages) |
-| Hire by chat (register vehicle, drivers, daily remittance links, hire-purchase status, who hasn't paid) | Missing (pages only; repair-wallet setup is the one Hire item in chat) |
-| Proactive Guardian messages in the chat ("rice is low, prepare a restock payment?") | Missing in the chat. The same events already go to Telegram and the notification list (below) |
+| Shop: setup, add supplier, add item, pay, sale, stock in, stock level, report | Built, tested (fixed rules). Onchain setup from chat not run on mainnet |
+| Diaspora: create project (onchain from owner wallet), status, hold, resume, open Fund | Built, tested; project creation from chat not run on mainnet |
+| Hire: pay-in links, agreement progress, who owes | Built, tested |
+| Money questions: what I can withdraw, money in/out | Built, tested |
+| Proactive messages in the chat from recorded state | Built, tested; checked in a local browser |
+| Nigerian Pidgin | Partial: common phrases normalised by fixed rules (tested); wider Pidgin needs the model path |
+| Follow-up questions when information is missing | Built, tested (one step: the answer completes the instruction) |
+| Conversation context | Model path only: last 6 messages go to the model. Needs key |
+| Free wording via a model (OpenAI-compatible such as Fortytwo, or Anthropic) | Built, tested against a fake endpoint. Needs key; no live call made |
+| Invoice photo via the same provider | Built, tested against a fake endpoint. Needs key; no live call made |
 
 ## Proactive alerts (Telegram + in-app list)
 

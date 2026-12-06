@@ -1,8 +1,10 @@
 import { parseCommand } from "./commands";
-import { claudeUnderstander, toSentence, type Understander } from "./understand";
+import { greeting, nudges, type NudgeInput } from "./nudges";
+import { modelUnderstander, toSentence, type Understander } from "./understand";
+import { llmConfig, modelName } from "./llm";
 import { createHash } from "node:crypto";
 import { onHand, reconcile, supplierPrices, type Move } from "./inventory";
-import { buildDraft, claudeReader, draftFromText, MEDIA, type Reader } from "./drafts";
+import { buildDraft, modelReader, draftFromText, MEDIA, type Reader } from "./drafts";
 import "dotenv/config";
 import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
@@ -26,9 +28,11 @@ import { ledgerEntries, periodStart, summarise, reportText } from "./ledger";
 import { checkCredit, checkRefund } from "./credit";
 import { checkReserves, surplus, type Reserve } from "./reserves";
 
+const fmtN = (v: bigint | string) => (Number(BigInt(v)) / 1e6).toLocaleString("en-NG", { maximumFractionDigits: 2 });
 const fmt = (v: bigint | string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") || "0"}`.replace(/\.0$/, ""); };
 const sym = (t: string) => t.toLowerCase() === TOKENS.cNGN.toLowerCase() ? "cNGN" : t.toLowerCase() === TOKENS.USDT.toLowerCase() ? "USDT" : "tokens";
 const lc = (a: string) => a.toLowerCase();
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const addr = (v: unknown, name: string): Address => { if (typeof v !== "string" || !isAddress(v)) throw new HttpError(400, `${name} is not a valid address`); return getAddress(v); };
 
 export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; understander?: Understander | null; passkey?: PasskeyAuth }) {
@@ -150,9 +154,11 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   });
 
   // ---- Invoice photo -> draft (model reads only; operator reviews and submits; engine decides) ----
-  const reader = opts.reader !== undefined ? opts.reader : process.env.ANTHROPIC_API_KEY ? claudeReader(process.env.ANTHROPIC_API_KEY) : null;
-  const understander = opts.understander !== undefined ? opts.understander : process.env.ANTHROPIC_API_KEY ? claudeUnderstander(process.env.ANTHROPIC_API_KEY) : null;
-  app.get("/api/features", async () => ({ invoicePhoto: !!reader, freeWording: !!understander }));
+  // Model features (llm.ts): any OpenAI-compatible provider or Anthropic, from .env; off when none is set.
+  const llm = llmConfig();
+  const reader = opts.reader !== undefined ? opts.reader : llm ? modelReader(llm) : null;
+  const understander = opts.understander !== undefined ? opts.understander : llm ? modelUnderstander(llm) : null;
+  app.get("/api/features", async () => ({ invoicePhoto: !!reader, freeWording: !!understander, model: opts.understander !== undefined ? null : modelName(llm) }));
   // A payee the owner approved onchain later (C1 addPayee from their wallet); recorded only if C1 says so.
   app.post("/api/mandates/:id/payees", async (req: any) => {
     const { signer, body } = await auth("add-payee", req);
@@ -307,14 +313,17 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
   // ---- C5b pay links ----
   app.post("/api/paylinks", async (req: any) => {
     const { signer, body } = await auth("create-paylink", req);
+    return { id: createPaylink(signer, body) };
+  });
+  function createPaylink(signer: string, body: { label?: string; token?: string; expectedAmount?: string | null; every?: string | null }) {
     const token = body.token === "USDT" ? TOKENS.USDT : TOKENS.cNGN;
     const id = randomBytes(6).toString("base64url");
     const every = body.every === "day" || body.every === "week" ? body.every : null;
     const now = Math.floor(Date.now() / 1000);
     db.prepare("INSERT INTO paylinks (id, owner, label, token, expected_amount, every, next_due, created_at) VALUES (?,?,?,?,?,?,?,?)")
       .run(id, signer, String(body.label ?? "Payment").slice(0, 60), lc(token), body.expectedAmount ? BigInt(body.expectedAmount).toString() : null, every, every ? nextDue(now, every) : null, now);
-    return { id };
-  });
+    return id;
+  }
   app.get("/api/paylinks/:id", async (req: any) => {
     const l = db.prepare("SELECT id, owner, label, token, expected_amount, every, next_due FROM paylinks WHERE id = ?").get(req.params.id) as any;
     if (!l) throw new HttpError(404, "pay link not found");
@@ -456,15 +465,62 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       .map((r) => ({ mandateId: r.mandate_id, mandateLabel: r.ml, address: r.address, label: r.label }));
     const items = (db.prepare("SELECT id, name, unit, sell_price FROM items WHERE owner = ?").all(signer) as any[]).map((r) => ({ id: r.id, name: r.name, unit: r.unit, sellPrice: r.sell_price }));
     const mandates = (db.prepare("SELECT id, label, mode, c1_id FROM mandates WHERE owner = ?").all(signer) as any[]);
-    let c = parseCommand(text, { payees, items, mandates }); let understood: string | null = null;
+    const projects = (db.prepare("SELECT id, name, held FROM projects WHERE owner = ? AND revoked = 0").all(signer) as any[]);
+    const agreements = (db.prepare("SELECT id, asset FROM agreements WHERE owner = ?").all(signer) as any[]);
+    const cx = { payees, items, mandates, projects, agreements };
+    let c = parseCommand(text, cx); let understood: string | null = null; let keep = text;
+    // Follow-up: Guardian asked for something missing; the owner's answer completes the earlier instruction.
+    const pending = typeof body.pending === "string" ? body.pending.slice(0, 300) : "";
+    if (c.kind === "unclear" && pending && text.trim()) {
+      const joined = `${pending} ${text}`.slice(0, 600); const c2 = parseCommand(joined, cx);
+      if (c2.kind !== "unclear") { c = c2; understood = joined; } else if (c2.followUp) { c = c2; keep = joined; }
+    }
     if (c.kind === "unclear" && understander && text.trim()) {
       // Free wording (D45): the model may only propose a plain sentence; the fixed rules then read it as usual.
-      const i = await understander(text, { payees: payees.map((x) => x.label), items: items.map((x) => x.name), wallets: mandates.map((m) => m.label) }).catch(() => null);
-      const sentence = i ? toSentence(i, text) : null;
-      if (sentence) { const c2 = parseCommand(sentence, { payees, items, mandates }); if (c2.kind !== "unclear") { c = c2; understood = sentence; } }
+      const history = Array.isArray(body.history) ? body.history.slice(-6).map((h: any) => `${h.who === "you" ? "Owner" : "Guardian"}: ${String(h.text ?? "").slice(0, 300)}`) : [];
+      const saidSoFar = [pending, ...history, text].join("\n");
+      const i = await understander(text, { payees: payees.map((x) => x.label), items: items.map((x) => x.name), wallets: mandates.map((m) => m.label), projects: projects.map((p) => p.name), assets: agreements.map((a) => a.asset), history }).catch(() => null);
+      const sentence = i ? toSentence(i, saidSoFar) : null;
+      if (sentence) { const c2 = parseCommand(sentence, cx); if (c2.kind !== "unclear") { c = c2; understood = sentence; } }
     }
     const said = (r: any) => (understood && r.reply ? { ...r, understood, reply: `I read that as: "${understood}".\n${r.reply}` } : r);
-    if (c.kind === "unclear") return said({ kind: c.kind, reply: c.reason });
+    if (c.kind === "unclear") return said({ kind: c.kind, reply: c.reason, followUp: c.followUp ? keep.slice(0, 300) : undefined });
+    if (c.kind === "projectStatus") {
+      const list = c.projectId ? projects.filter((p) => p.id === c.projectId) : projects;
+      if (!list.length) return said({ kind: c.kind, reply: "You have no projects yet. Say \"create project …\" to start one." });
+      const names: Record<string, string> = { Open: "not started", Claimed: "contractor says done, waiting for the verifier", Confirmed: "verifier confirmed", Released: "paid", Held: "held", Revoked: "cancelled", Expired: "expired" };
+      return said({ kind: c.kind, reply: list.map((p) => {
+        const st = db.prepare("SELECT idx, amount, state FROM stages WHERE project_id = ? ORDER BY idx").all(p.id) as any[];
+        const paid = st.filter((x) => x.state === "Released").reduce((a, x) => a + BigInt(x.amount), 0n); const all = st.reduce((a, x) => a + BigInt(x.amount), 0n);
+        return `${p.name}${p.held ? " (on hold)" : ""}: ${st.map((x) => `stage ${x.idx + 1} ₦${fmtN(x.amount)} ${names[x.state] ?? x.state}`).join("; ")}. Paid ₦${fmtN(paid)} of ₦${fmtN(all)}; ₦${fmtN(all - paid)} still protected.`;
+      }).join("\n") });
+    }
+    if (c.kind === "agreementStatus") {
+      const list = (c.agreementId ? agreements.filter((a) => a.id === c.agreementId) : agreements).map((a) => agreementView(a.id));
+      if (!list.length) return said({ kind: c.kind, reply: "No hire agreements yet. Open Hire to put an asset on hire-purchase or rental." });
+      return said({ kind: c.kind, reply: list.map((a: any) => { const g = a.progress;
+        const left = g.periodsTotal ? Math.max(0, g.periodsTotal - Math.floor(Number(BigInt(g.paid) / BigInt(a.instalment)))) : null;
+        const where = g.status === "OnTrack" ? "On track" : g.status === "Grace" ? `₦${fmtN(g.arrears)} behind, inside the grace you agreed` : g.status === "Overdue" ? `₦${fmtN(g.arrears)} behind: overdue` : g.status === "Completed" ? "Fully paid" : "Not started";
+        return `${a.asset} (${a.kind}): ₦${fmtN(g.paid)} paid${g.outstanding !== null ? ` of ₦${fmtN(BigInt(g.paid) + BigInt(g.outstanding))} (${g.percent}%), ₦${fmtN(g.outstanding)} to go${left !== null ? `, ${left} payments left` : ""}` : ""}. ${where}${a.confirmed ? "" : " (operator has not signed yet)"}.`; }).join("\n") });
+    }
+    if (c.kind === "owing") {
+      const { input } = await guardianState(signer, false);
+      const owed = nudges(input).filter((n) => /^(late|behind|credit|sign)-/.test(n.id));
+      return said({ kind: c.kind, reply: owed.length ? owed.map((n) => `• ${n.text}`).join("\n") : "Nobody owes you right now. I only see payments through tendr pay links, not cash or bank transfers." });
+    }
+    if (c.kind === "surplus") {
+      const bal = await balanceOf(TOKENS.cNGN, signer).catch(() => null);
+      if (bal === null) return said({ kind: c.kind, reply: "I couldn't read your balance just now. Try again in a minute." });
+      const rs = reservesOf(signer, TOKENS.cNGN); const st = unreleasedStages(signer, TOKENS.cNGN); const free = surplus(bal, rs, st);
+      return said({ kind: c.kind, href: "#/reserves", hrefLabel: "Protected money and conversion",
+        reply: `Naira balance ₦${fmtN(bal)}.${rs.length ? ` Protected: ${rs.map((r) => `${r.name} ₦${fmtN(r.amount)}`).join(", ")}.` : ""}${st > 0n ? ` Unreleased project stages ₦${fmtN(st)}.` : ""} Free to use or convert to dollars: ₦${fmtN(free > 0n ? free : 0n)}.` });
+    }
+    if (c.kind === "fund") return said({ kind: c.kind, href: "#/fund", hrefLabel: "Open Fund",
+      reply: `Converting dollars needs your own wallet to sign a live Textile FX quote, so I'll open it for you.${c.usdt ? ` Enter ${fmtN(c.usdt)} USD₮.` : ""} You see how much cNGN you get before you sign; the quote lasts about 30 seconds.` });
+    if (c.kind === "project") {
+      if ([c.contractor, c.verifier].some((a) => lc(a) === signer)) return said({ kind: "unclear", reply: "The contractor and the verifier can't be your own wallet." });
+      return said({ kind: c.kind, needsConfirm: true, onchain: true, action: c, reply: c.summary });
+    }
     if (c.kind === "report") {
       const now = Math.floor(Date.now() / 1000);
       const r = summarise(ledgerEntries(db, signer), periodStart(c.period, now), now + 1);
@@ -480,6 +536,14 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     if (c.kind === "setup") return said({ kind: c.kind, needsConfirm: true, onchain: true, action: c, reply: c.summary });
     if (c.kind === "addPayee") return said({ kind: c.kind, needsConfirm: true, onchain: true, action: { ...c, c1Id: mandates.find((x) => x.id === c.mandateId)?.c1_id }, reply: c.summary });
     if (!body.confirm) return said({ kind: c.kind, needsConfirm: true, reply: c.summary });
+    if (c.kind === "hold") {
+      const r: any = await setHold(signer, c.projectId, c.held);
+      return said({ kind: c.kind, result: r, reply: c.held ? `"${c.name}" is on hold. No stage will be released until you resume.` : `"${c.name}" resumed.${r.state === "Released" ? " I released the confirmed stage to the contractor." : r.note ? ` A confirmed stage is still waiting: ${r.note}.` : ""}` });
+    }
+    if (c.kind === "paylink") {
+      const id = createPaylink(signer, { label: c.label, expectedAmount: c.amount, every: c.every });
+      return said({ kind: c.kind, reply: `Done. Share this link: ${process.env.PUBLIC_BASE_URL ?? ""}/#/pay/${id}` });
+    }
     if (c.kind === "addItem") {
       const id = `it_${randomUUID().slice(0, 8)}`;
       db.prepare("INSERT INTO items (id, owner, name, unit, restock_at, sell_price) VALUES (?,?,?,?,?,?)").run(id, signer, c.name, c.unit, c.restockAt, c.sellPrice);
@@ -496,6 +560,44 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       : await stockMove(signer, { itemId: c.itemId, kind: "in", qty: c.qty, unitCost: c.unitCost, supplier: c.supplier });
     return said({ kind: c.kind, result: r, reply: `Recorded. ${c.itemName}: ${r.onHand} in stock.${(r as any).order ? ` Automatic restock order: ${(r as any).order.state}.` : ""}` });
   });
+  // ---- Proactive Guardian (nudges.ts): messages built from recorded state, no model ----
+  async function guardianState(owner: string, withBalance = true) {
+    const now = Math.floor(Date.now() / 1000); const w = lc(owner);
+    const payees = db.prepare("SELECT y.label FROM payees y JOIN mandates m ON m.id = y.mandate_id WHERE m.owner = ?").all(w) as any[];
+    const moves = movesOf(w);
+    const items = (db.prepare("SELECT id, name, unit, restock_at, order_mandate, order_payee FROM items WHERE owner = ?").all(w) as any[]).map((it) => {
+      const last = [...moves].reverse().find((m: any) => m.item_id === it.id && m.kind === "in" && m.supplier) as any;
+      const sp = it.order_mandate ? (db.prepare("SELECT label FROM payees WHERE mandate_id = ? AND address = ?").get(it.order_mandate, lc(it.order_payee ?? "")) as any)?.label ?? "your supplier" : null;
+      return { id: it.id, name: it.name, unit: it.unit, restockAt: it.restock_at, onHand: onHand(moves, it.id), standingPayee: sp,
+        last: last ? { supplier: last.supplier, unitCost: BigInt(last.unit_cost ?? 0), qty: Math.abs(Number(last.qty)) } : null };
+    });
+    const pending = (db.prepare("SELECT r.request_id, r.payee, r.amount, r.reason, m.token, (SELECT label FROM payees y WHERE y.mandate_id = m.id AND y.address = r.payee) AS pl FROM requests r JOIN mandates m ON m.id = r.mandate_id WHERE m.owner = ? AND r.state = 'PendingApproval' ORDER BY r.at DESC LIMIT 5").all(w) as any[])
+      .map((r) => ({ id: r.request_id, payeeLabel: r.pl ?? short(r.payee), amount: BigInt(r.amount), symbol: sym(r.token), reason: r.reason ?? null }));
+    const paylinks = (db.prepare("SELECT id, label, every, next_due, expected_amount, token FROM paylinks WHERE owner = ? AND id NOT IN (SELECT paylink_id FROM credits)").all(w) as any[])
+      .map((l) => ({ id: l.id, label: l.label, every: l.every, nextDue: l.next_due, expected: l.expected_amount ? BigInt(l.expected_amount) : null, symbol: sym(l.token) }));
+    const agreements = (db.prepare("SELECT id FROM agreements WHERE owner = ?").all(w) as any[]).map((a) => agreementView(a.id, now))
+      .map((a: any) => ({ id: a.id, asset: a.asset, confirmed: a.confirmed, status: a.progress.status, arrears: BigInt(a.progress.arrears), symbol: a.symbol, paylinkId: a.paylink_id, view: a }));
+    const credits = (db.prepare("SELECT id FROM credits WHERE owner = ?").all(w) as any[]).map((c) => creditView(c.id))
+      .map((c: any) => ({ id: c.id, customer: c.customer, outstanding: BigInt(c.outstanding), due: c.due, settled: c.settled, state: c.state, symbol: c.symbol, paylinkId: c.paylink_id }));
+    const projects = (db.prepare("SELECT id, name, held, token FROM projects WHERE owner = ? AND revoked = 0").all(w) as any[]).map((p) => ({ id: p.id, name: p.name, held: !!p.held,
+      stages: (db.prepare("SELECT idx, amount, state FROM stages WHERE project_id = ? ORDER BY idx").all(p.id) as any[]).map((s) => ({ idx: s.idx, amount: BigInt(s.amount), state: s.state })) }));
+    const s = sessionFor(w);
+    let shortfall: bigint | null = null;
+    if (withBalance) { const bal = await balanceOf(TOKENS.cNGN, w).catch(() => null); if (bal !== null) { const sp = surplus(bal, reservesOf(w, TOKENS.cNGN), unreleasedStages(w, TOKENS.cNGN)); shortfall = sp < 0n ? -sp : null; } }
+    const needsAgent = !!db.prepare("SELECT 1 FROM mandates WHERE owner = ? UNION SELECT 1 FROM projects WHERE owner = ?").get(w, w);
+    const input: NudgeInput = { now, base: process.env.PUBLIC_BASE_URL ?? "", session: s, needsAgent, items, payees, pending, paylinks, agreements, credits, projects, shortfall };
+    return { input, now };
+  }
+  app.get("/api/owner/:wallet/guardian", async (req: any) => {
+    const w = lc(addr(req.params.wallet, "wallet"));
+    const { input, now } = await guardianState(w);
+    const day = periodStart("day", now);
+    const rec = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(CAST(r.amount AS INTEGER)), 0) s FROM receipts r JOIN paylinks p ON p.id = r.paylink_id WHERE p.owner = ? AND lower(r.token) = ? AND r.block_time >= ?").get(w, lc(TOKENS.cNGN), day) as any;
+    const ev = (kind: string, like = "%") => (db.prepare("SELECT COUNT(*) n FROM events WHERE owner = ? AND kind = ? AND at >= ? AND detail LIKE ?").get(w, kind, now - 86400, like) as any).n as number;
+    const hello = greeting({ inCount: rec.n, inAmount: BigInt(rec.s), paid: ev("Paid"), released: ev("Released"), restock: ev("RestockOrder", "%Result: Paid%"), blocked: ev("Blocked") });
+    return { greeting: hello, nudges: nudges(input) };
+  });
+
   app.get("/api/owner/:wallet/stock", async (req: any) => {
     const w = lc(addr(req.params.wallet, "wallet")); const period = ["day", "week", "month"].includes(req.query.period) ? req.query.period : "week";
     const now = Math.floor(Date.now() / 1000); const from = periodStart(period, now); const moves = movesOf(w);

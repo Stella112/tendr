@@ -1,7 +1,7 @@
 // Invoice photo -> draft payment request. The model only READS the photo and fills form fields.
 // It never decides, signs or sends: the operator reviews the draft and submits it, and the
-// deterministic engine plus C1 decide (CLAUDE.md rule 10). Disabled unless ANTHROPIC_API_KEY is set.
-import Anthropic from "@anthropic-ai/sdk";
+// deterministic engine plus C1 decide (CLAUDE.md rule 10). Disabled unless a model is configured (llm.ts).
+import { askJson, type LlmConfig } from "./llm";
 
 export type InvoiceRead = { payee_name: string | null; invoice_number: string | null; total: string | null; currency: string | null; line_items: { description: string; amount: string | null }[] };
 export type Reader = (imageB64: string, mediaType: string) => Promise<InvoiceRead>;
@@ -19,22 +19,10 @@ const SCHEMA = {
   },
 } as const;
 
-export function claudeReader(apiKey: string): Reader {
-  const client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 1 });
-  return async (data, media_type) => {
-    const res = await client.messages.create({
-      model: "claude-opus-5-5", max_tokens: 4000,
-      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA as any } },
-      messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: media_type as (typeof MEDIA)[number], data } },
-        { type: "text", text: "Read this invoice or receipt and copy what it says into the fields. Use null for anything you cannot read clearly. Do not guess." },
-      ] }],
-    } as any);
-    if (res.stop_reason === "refusal") throw new Error("the photo could not be read");
-    const text = res.content.find((b: any) => b.type === "text") as any;
-    if (!text) throw new Error("the photo could not be read");
-    return JSON.parse(text.text) as InvoiceRead;
-  };
+export function modelReader(cfg: LlmConfig, fetchImpl?: typeof fetch): Reader {
+  return (data, mediaType) => askJson<InvoiceRead>(cfg, { system: "You copy what an invoice or receipt says into fields. You never decide or pay anything.",
+    text: "Read this invoice or receipt and copy what it says into the fields. Use null for anything you cannot read clearly. Do not guess.",
+    image: { data, mediaType }, schema: SCHEMA, name: "invoice", maxTokens: 4000 }, fetchImpl);
 }
 
 /** Deterministic: decimal string -> 6-decimal units, or null if not a clean number. */

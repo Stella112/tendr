@@ -6,6 +6,8 @@ import { spokenAmount, spokenInvoice } from "./drafts";
 export type Payee = { mandateId: string; mandateLabel: string; address: string; label: string };
 export type ItemRef = { id: string; name: string; unit: string; sellPrice: string | null };
 export type MandateRef = { id: string; label: string; mode: string };
+export type ProjectRef = { id: string; name: string; held?: boolean };
+export type AgreementRef = { id: string; asset: string };
 export type Period = "day" | "week" | "month";
 export type Command =
   | { kind: "pay"; mandateId: string; payee: string; payeeLabel: string; amount: string; invoiceNumber: string | null; summary: string }
@@ -16,7 +18,15 @@ export type Command =
   | { kind: "addPayee"; mandateId: string; mandateLabel: string; address: string; label: string; summary: string }
   | { kind: "setup"; mode: "shop" | "vehicle"; label: string; operator: string; payees: { address: string; label: string }[]; perPayment: string; periodCap: string; period: "day" | "week"; summary: string }
   | { kind: "addItem"; name: string; unit: string; sellPrice: string | null; restockAt: number; summary: string }
-  | { kind: "unclear"; reason: string };
+  | { kind: "project"; name: string; contractor: string; verifier: string; amounts: string[]; days: number; summary: string }
+  | { kind: "projectStatus"; projectId: string | null }
+  | { kind: "hold"; projectId: string; name: string; held: boolean; summary: string }
+  | { kind: "paylink"; label: string; every: "day" | "week" | null; amount: string | null; summary: string }
+  | { kind: "owing" }
+  | { kind: "agreementStatus"; agreementId: string | null }
+  | { kind: "surplus" }
+  | { kind: "fund"; usdt: string | null }
+  | { kind: "unclear"; reason: string; followUp?: boolean };
 
 const ADDR = /0x[0-9a-fA-F]{40}\b/g;
 const FILLER = /\b(add|approve|new|a|an|the|supplier|suppliers|payee|garage|mechanic|vendor|called|named|with|wallet|address|is|at|to|and|staff|operator|driver|manager|attendant|my|set|up|setup|create|start|shop|repairs?|for|of|cap|caps|per|payment|week|day|weekly|daily|naira)\b/gi;
@@ -42,11 +52,75 @@ const firstQty = (t: string) => { const m = t.match(/\b(\d{1,5})\b(?!\s*(k|thous
 /** The money figure after "for", "at", "@", "₦" or "price". */
 const priceIn = (t: string) => { const m = t.match(/(?:\bfor\b|\bat\b|@|₦|\bprice\b)\s*₦?\s*(\d[\d,]*(?:\.\d{1,6})?\s*(?:k\b|thousand|million)?)/i); return m ? spokenAmount(m[1]) : null; };
 
-export function parseCommand(text: string, ctx: { payees: Payee[]; items: ItemRef[]; mandates?: MandateRef[] }): Command {
+/** Common Nigerian Pidgin and loose phrasings rewritten to the plain words the rules read. Names and addresses are kept. */
+export function normalise(text: string) {
+  let s = text.trim().replace(/^(abeg|please|pls|biko|oya|make you|kindly|guardian)[,\s]+/i, "").replace(/^(abeg|please|pls)[,\s]+/i, "");
+  const swaps: [RegExp, string][] = [
+    [/^(i\s+)?(don|done|just)\s+sell\b/i, "sold"], [/^(i\s+)?(don|done)\s+(buy|collect|receive)\b/i, "received"],
+    [/^(send|transfer)\s+(money|cash)?\s*(give|to)\s+/i, "pay "], [/^(settle|clear)\s+/i, "pay "],
+    [/\bwetin\s+(i|we)\s+(spend|pay out|don spend)\b/i, "how much went out"], [/\bwetin\s+(enter|come in|don enter|i make|we make)\b/i, "how much came in"],
+    [/\bhow much (i|we) (make|don make|collect)\b/i, "how much came in"],
+    [/\bwho\s+(never|no|neva|don't|dont|didn'?t)\s+pay\b/i, "who owes"], [/\bwho\s+(dey|is)\s+owe\b/i, "who owes"],
+    [/\bhow\s+(e\s+)?(dey|be)\s+for\b/i, "how far"], [/\bhow\s+far\s+(with|for)\b/i, "how far"],
+    [/\bmake\s+(dem|them)\s+no\s+(collect|release)\b.*$/i, ""],
+  ];
+  for (const [a, b] of swaps) s = s.replace(a, b);
+  return s.trim();
+}
+
+export function parseCommand(rawText: string, ctx: { payees: Payee[]; items: ItemRef[]; mandates?: MandateRef[]; projects?: ProjectRef[]; agreements?: AgreementRef[] }): Command {
+  const text = normalise(rawText);
   const t = text.trim().toLowerCase();
   if (!t) return { kind: "unclear", reason: "Type an instruction." };
   const addrs = [...text.matchAll(ADDR)].map((m) => ({ a: m[0], i: m.index! }));
   const noAddr = t.replace(ADDR, " wallet ");
+  const projects = ctx.projects ?? []; const agreements = ctx.agreements ?? [];
+  const pickProject = () => { const p = oneByName(t, projects, (x) => x.name); return p && p !== "many" ? p : !p && projects.length === 1 ? projects[0] : null; };
+
+  // Diaspora: create a project with fixed contractor and verifier and 2 to 4 stage amounts (onchain from the owner's wallet).
+  if (/^(create|start|new|set ?up|open)\b/.test(t) && /\b(project|house|building|build|renovation|construction)\b/.test(t)) {
+    const con = text.match(/\bcontractor\b[^0-9]{0,30}?(0x[0-9a-fA-F]{40})/i)?.[1];
+    const ver = text.match(/\b(?:verifier|inspector|checker|site manager|supervisor)\b[^0-9]{0,30}?(0x[0-9a-fA-F]{40})/i)?.[1];
+    if (!con || !ver) return { kind: "unclear", followUp: true, reason: `Who builds it and who checks the work? Give both wallets, for example "contractor 0x…, verifier 0x…".` };
+    if (con.toLowerCase() === ver.toLowerCase()) return { kind: "unclear", reason: "The contractor and the verifier must be two different people." };
+    const at = noAddr.search(/\bstages?\b|\bmilestones?\b/);
+    const seg = at < 0 ? "" : noAddr.slice(at).replace(/\b\d{1,4}\s*days?\b/g, " ");
+    const amounts = [...seg.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(million|thousand|k\b|m\b)?/g)].map((m) => spokenAmount(m[0])).filter((v): v is bigint => !!v && v > 0n);
+    if (amounts.length < 2 || amounts.length > 4) return { kind: "unclear", followUp: true, reason: `Give 2 to 4 stage amounts in naira, for example "stages 2.4m, 3m, 3.6m".` };
+    const name = (text.split(/[:,]|\bcontractor\b/i)[0].replace(/^(create|start|new|set ?up|open)\s+(a\s+)?(new\s+)?(building\s+|construction\s+)?(project\s+)?(called|named|for)?\s*/i, "").replace(/["“”]/g, "").trim() || "Project").slice(0, 60);
+    const days = Number(t.match(/\b(\d{1,4})\s*days?\b/)?.[1] ?? 90);
+    const total = amounts.reduce((a, b) => a + b, 0n);
+    return { kind: "project", name, contractor: con, verifier: ver, amounts: amounts.map(String), days,
+      summary: `Create project "${name}": ${amounts.length} stages (${amounts.map((a) => `₦${money(a)}`).join(", ")}; total ₦${money(total)}). Money goes only to ${con.slice(0, 6)}…${con.slice(-4)}, one stage at a time, after ${ver.slice(0, 6)}…${ver.slice(-4)} signs. Neither can be changed later. Open for ${days} days. This is an onchain transaction from your wallet.` };
+  }
+  if (/^(hold|pause|freeze|stop)\b/.test(t) || /^(resume|unhold|unpause|unfreeze|continue)\b/.test(t)) {
+    const held = /^(hold|pause|freeze|stop)\b/.test(t);
+    if (!projects.length) return { kind: "unclear", reason: "You have no projects yet." };
+    const p = pickProject();
+    if (!p) return { kind: "unclear", reason: `Which project? ${projects.map((x) => `"${x.name}"`).join(", ")}.` };
+    return { kind: "hold", projectId: p.id, name: p.name, held, summary: held ? `Hold "${p.name}": no stage is released, even after the verifier signs, until you resume.` : `Resume "${p.name}". If the verifier already confirmed a stage, I release it now to the contractor.` };
+  }
+  if (/\bpay-?ins?\b|\bpay ?links?\b|\bremittance\b|\bcollection link\b|\btakings link\b/.test(t) && /^(create|new|make|set ?up|daily|weekly|add|open|a |i want|give me)|\bfor\b/.test(t)) {
+    const every = /\b(daily|every day|a day|per day)\b/.test(t) ? "day" : /\b(weekly|every week|a week|per week)\b/.test(t) ? "week" : null;
+    // Label: what follows "for", up to a comma; a trailing money figure (4+ digits, commas or k/thousand/million) is dropped, "Keke 003" stays.
+    const label = (text.match(/\bfor\s+([^,]+)/i)?.[1] ?? "").replace(/\s+(?:of|at|expecting|₦)\s.*$/i, "")
+      .replace(/\s+₦?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|million|naira)?\s*$/i, (m, n, u) => (u || n.includes(",") || n.replace(/\D/g, "").length >= 4 ? "" : m))
+      .replace(/\b(daily|weekly)\b/gi, "").trim().slice(0, 60);
+    if (!label) return { kind: "unclear", followUp: true, reason: `What is it for? For example "daily pay-in for Keke 003, 9,500".` };
+    const amount = spokenAmount(noAddr.replace(/\b(keke|bus|car|tricycle|vehicle|shop|okada)\s*\d+\b/g, " ").replace(/.*?\bfor\b/, ""));
+    return { kind: "paylink", label, every, amount: amount ? amount.toString() : null,
+      summary: `Create a ${every === "day" ? "daily " : every === "week" ? "weekly " : ""}pay link for "${label}"${amount ? `, expecting ₦${money(amount)}` : ""}. Payers pay your wallet directly; I alert you when it lands${every ? " and when it is late" : ""}.` };
+  }
+  if (/\bwho owes\b|\bwho\b.*\b(owe|owes|owing|hasn'?t paid|has not paid|not paid|late|behind|overdue)\b|^(late|overdue|missed) (payments|pay-ins|remittances)/.test(t)) return { kind: "owing" };
+  if (/\b(withdraw|surplus|free to use|spare money|can i (take|spend|remove|collect))\b/.test(t)) return { kind: "surplus" };
+  if (/\b(convert|change|fund|swap)\b/.test(t) && /\b(dollars?|usd|usdt)\b|\$/.test(t)) { const a = spokenAmount(t); return { kind: "fund", usdt: a ? a.toString() : null }; }
+  if (/\b(how far|status|progress|update|how is|how's|where are we)\b/.test(t)) {
+    const p = oneByName(t, projects, (x) => x.name); const g = oneByName(t, agreements, (x) => x.asset);
+    if (p && p !== "many") return { kind: "projectStatus", projectId: p.id };
+    if (g && g !== "many") return { kind: "agreementStatus", agreementId: g.id };
+    if (/\b(project|house|stage|stages|building|build|milestone)\b/.test(t)) return { kind: "projectStatus", projectId: projects.length === 1 ? projects[0].id : null };
+    if (/\b(driver|keke|car|bus|hire|agreement|vehicle|tricycle|okada|instalment|hire-purchase)\b/.test(t)) return { kind: "agreementStatus", agreementId: agreements.length === 1 ? agreements[0].id : null };
+  }
 
   if (/^(set ?up|create|start|open|new)\b/.test(t) && /\b(shop|store|supplier|repair|repairs|garage|vehicle|keke|car|bus|truck)\b/.test(t) && addrs.length) {
     const mode = /\b(shop|store|supplier|suppliers)\b/.test(t) ? "shop" : "vehicle";
@@ -99,7 +173,7 @@ export function parseCommand(text: string, ctx: { payees: Payee[]; items: ItemRe
     if (p === "many") return { kind: "unclear", reason: "That name matches more than one approved payee. Use the full name." };
     if (!p) return { kind: "unclear", reason: "No approved payee with that name. Add them to a mandate first, or check the spelling." };
     const amount = spokenAmount(t.replace(/\b(invoice|inv|receipt)\s*(number|no\.?|#)?\s*[a-z]*[-\s]?\d[\w-]*/gi, ""));
-    if (!amount) return { kind: "unclear", reason: "No amount found. Say how much, for example \"pay Mama Bisi 2,000\"." };
+    if (!amount) return { kind: "unclear", followUp: true, reason: `How much should I pay ${p.label}?` };
     if (/\b(dollar|dollars|usd|usdt)\b/.test(t)) return { kind: "unclear", reason: "Payments go out in naira (cNGN). Give the amount in naira." };
     const invoiceNumber = spokenInvoice(text);
     return { kind: "pay", mandateId: p.mandateId, payee: p.address, payeeLabel: p.label, amount: amount.toString(), invoiceNumber,
@@ -134,5 +208,5 @@ export function parseCommand(text: string, ctx: { payees: Payee[]; items: ItemRe
     return { kind: "stock", itemId: it && it !== "many" ? it.id : null };
   }
   if (/\b(how much|spent|went out|paid out|came in|earned|takings|report|summary|money)\b/.test(t)) return { kind: "report", period: periodOf(t) };
-  return { kind: "unclear", reason: "I can: set up a shop or repair wallet (\"set up shop: staff 0x…, supplier Mama Bisi 0x…, 5,000 per payment, 20,000 a week\"), approve a supplier (\"add supplier Ade Foods 0x…\"), add a stock item (\"add item rice, bags, sell at 4,500, restock at 5\"), pay an approved payee (\"pay Mama Bisi 2,000 for invoice 12\"), record a sale (\"sold 3 bags of rice for 13,500\"), record stock in (\"received 10 bags of rice from Ade at 4,000 each\"), show stock (\"how many rice left\") and show money in and out (\"how much went out this week\")." };
+  return { kind: "unclear", reason: "I can: create a building project (\"create project Mum's house: contractor 0x…, verifier 0x…, stages 2.4m, 3m\"), show or hold a project (\"how far Mum's house\", \"hold Mum's house\"), make a pay-in link (\"daily pay-in for Keke 003, 9,500\"), show who owes you, show hire-purchase progress (\"how far Keke 003\"), show what you can withdraw, set up a shop or repair wallet (\"set up shop: staff 0x…, supplier Mama Bisi 0x…, 5,000 per payment, 20,000 a week\"), approve a supplier (\"add supplier Ade Foods 0x…\"), add a stock item (\"add item rice, bags, sell at 4,500, restock at 5\"), pay an approved payee (\"pay Mama Bisi 2,000 for invoice 12\"), record a sale (\"sold 3 bags of rice for 13,500\"), record stock in (\"received 10 bags of rice from Ade at 4,000 each\"), show stock (\"how many rice left\") and show money in and out (\"how much went out this week\")." };
 }

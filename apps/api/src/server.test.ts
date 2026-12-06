@@ -186,7 +186,7 @@ describe("api", () => {
     expect(d).toMatchObject({ payee: garage.toLowerCase(), amount: "1250500000", invoiceNumber: "INV-77", notes: [] });
     expect(calls).toBe(1);
     const off = setup();
-    expect((await off.app.inject({ method: "GET", url: "/api/features" })).json()).toEqual({ invoicePhoto: false, freeWording: false });
+    expect((await off.app.inject({ method: "GET", url: "/api/features" })).json()).toEqual({ invoicePhoto: false, freeWording: false, model: null });
   });
   it("stock: owner adds an item, staff record stock and sales, restock and count alerts fire, sales compared with takings", async () => {
     const { app, db } = setup();
@@ -277,5 +277,61 @@ describe("api", () => {
     expect((await app.inject({ method: "POST", url: "/api/mandates/m_1/payees", payload: await sg(owner, "add-payee", { address: B, label: "Ade" }) })).json()).toEqual({ ok: true });
     expect((await app.inject({ method: "POST", url: "/api/mandates/m_1/payees", payload: await sg(operator, "add-payee", { address: B, label: "Ade" }) })).statusCode).toBe(404);
     expect((db.prepare("SELECT label FROM payees WHERE mandate_id = 'm_1'").all() as any[]).map((x) => x.label)).toEqual(["Ade"]);
+  });
+  it("guardian across modes: proactive messages from real state, projects, hold, pay-in links, who owes, withdrawable money, follow-ups", async () => {
+    const { app, db } = setup();
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    const w = owner.address.toLowerCase(); const now = Math.floor(Date.now() / 1000);
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "shop", label: "Shop suppliers", approvalThreshold: "120000000", payees: [{ address: garage, label: "Mama Bisi Stores" }] }) });
+    db.prepare("INSERT INTO projects (id, owner, wallet, c1_id, name, contractor, verifier, token, expiry, held, revoked) VALUES ('p_7',?,?,'7',?,?,?,?,?,0,0)")
+      .run(w, w, "Mum's house", "0x" + "c".repeat(40), "0x" + "d".repeat(40), "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f", now + 86400 * 90);
+    db.prepare("INSERT INTO stages (project_id, idx, amount, state) VALUES ('p_7', 0, '30000000', 'Released'), ('p_7', 1, '40000000', 'Claimed')").run();
+    db.prepare("INSERT INTO paylinks (id, owner, label, token, expected_amount, every, next_due, created_at) VALUES ('pl_k3', ?, 'Keke 003', ?, '9500000000', 'day', ?, ?)")
+      .run(w, "0xf6829d7393dae24509eb1e52ee8e572e2e271a4f", now - 2 * 86400, now - 9 * 86400);
+    await app.inject({ method: "POST", url: "/api/items", payload: await sg(owner, "create-item", { name: "Rice", unit: "bags", restockAt: 5, sellPrice: "60000000" }) });
+    const say = async (text: string, extra: any = {}) => (await app.inject({ method: "POST", url: "/api/guardian", payload: await sg(owner, "guardian", { text, ...extra }) })).json();
+    expect((await say("received 6 bags of rice from Mama Bisi at 42 each", { confirm: true })).reply).toMatch(/Rice: 6 in stock/);
+    expect((await say("sold 2 bags of rice for 120", { confirm: true })).reply).toMatch(/Rice: 4 in stock/);
+
+    // Proactive: built from state, no question asked.
+    const g = (await app.inject({ method: "GET", url: `/api/owner/${owner.address}/guardian` })).json();
+    expect(g.greeting).toMatch(/No payments have come in through tendr today/);
+    const byId = (p: string) => g.nudges.find((n: any) => n.id.startsWith(p));
+    expect(byId("low-").actions[0]).toMatchObject({ label: "Prepare restock payment", fill: "pay Mama Bisi Stores 252 for invoice RESTOCK-RICE" });
+    expect(byId("claimed-p_7-1").text).toMatch(/stage 2 \(₦40\) is done/);
+    expect(byId("late-pl_k3").text).toMatch(/"Keke 003": the daily pay-in of ₦9,500 is late by 2 days/);
+
+    // Diaspora by chat.
+    expect((await say("how far Mum's house")).reply).toMatch(/stage 1 ₦30 paid; stage 2 ₦40 contractor says done.*Paid ₦30 of ₦70; ₦40 still protected/);
+    expect(await say("hold Mum's house")).toMatchObject({ kind: "hold", needsConfirm: true });
+    expect((db.prepare("SELECT held FROM projects WHERE id = 'p_7'").get() as any).held).toBe(0);
+    expect((await say("hold Mum's house", { confirm: true })).reply).toMatch(/on hold/);
+    expect((db.prepare("SELECT held FROM projects WHERE id = 'p_7'").get() as any).held).toBe(1);
+    const C = "0x" + "e".repeat(40), V = "0x" + "f".repeat(40);
+    expect(await say(`create project Shop roof: contractor ${C}, verifier ${V}, stages 100, 200`)).toMatchObject({ kind: "project", onchain: true, action: { contractor: C, amounts: ["100000000", "200000000"] } });
+    expect((await say(`create project Shop roof: contractor ${owner.address}, verifier ${V}, stages 100, 200`)).reply).toMatch(/can't be your own wallet/);
+
+    // Hire by chat.
+    expect((await say("who never pay today")).reply).toMatch(/Keke 003.*late by 2 days/);
+    const pl = await say("daily pay-in for Bus 1, 12,000", { confirm: true });
+    expect(pl.reply).toMatch(/Share this link: .*#\/pay\//);
+    expect(db.prepare("SELECT label, every, expected_amount FROM paylinks WHERE label = 'Bus 1'").get()).toEqual({ label: "Bus 1", every: "day", expected_amount: "12000000000" });
+
+    // Money: what is free to use (balance 250, unreleased stage 40 protected).
+    expect((await say("how much can I withdraw")).reply).toMatch(/Naira balance ₦250\. Unreleased project stages ₦40\. Free to use or convert to dollars: ₦210\./);
+    expect(await say("convert 50 dollars to naira")).toMatchObject({ kind: "fund", href: "#/fund" });
+
+    // Follow-up: a missing amount is asked for, and the answer completes the instruction.
+    const ask = await say("pay Mama Bisi Stores");
+    expect(ask).toMatchObject({ kind: "unclear", reply: "How much should I pay Mama Bisi Stores?", followUp: "pay Mama Bisi Stores" });
+    expect(await say("100", { pending: ask.followUp })).toMatchObject({ kind: "pay", needsConfirm: true, understood: "pay Mama Bisi Stores 100" });
+  });
+  it("guardian free wording in Pidgin for Hire: the model's reading is re-read by the rules and previewed; nothing is created before confirm", async () => {
+    const understander = async () => ({ intent: "paylink", label: "Keke 003", amount: "9500", every: "day", payees: [] });
+    const { app, db } = setup(true, null, understander);
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    const r = (await app.inject({ method: "POST", url: "/api/guardian", payload: await sg(owner, "guardian", { text: "give me link make Keke 003 driver dey pay 9500 every day" }) })).json();
+    expect(r).toMatchObject({ kind: "paylink", needsConfirm: true, understood: "create daily pay link for Keke 003, 9500" });
+    expect(db.prepare("SELECT COUNT(*) n FROM paylinks").get()).toEqual({ n: 0 });
   });
 });
