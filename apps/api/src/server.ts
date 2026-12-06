@@ -29,7 +29,7 @@ import { ledgerEntries, periodStart, summarise, reportText } from "./ledger";
 import { checkCredit, checkRefund } from "./credit";
 import { checkReserves, reservedFor, surplus, type Reserve } from "./reserves";
 import { Converter, liveDeps, sessionAllowsConversion } from "./convert";
-import { CELO_REACTOR } from "@tendr/textile";
+import { CELO_REACTOR, fetchLevels } from "@tendr/textile";
 
 const fmtN = (v: bigint | string) => (Number(BigInt(v)) / 1e6).toLocaleString("en-NG", { maximumFractionDigits: 2 });
 const fmt = (v: bigint | string) => { const n = BigInt(v); return `${n / 1_000_000n}.${(n % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "") || "0"}`.replace(/\.0$/, ""); };
@@ -373,10 +373,25 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
       .run(id, signer, String(body.label ?? "Payment").slice(0, 60), lc(token), body.expectedAmount ? BigInt(body.expectedAmount).toString() : null, every, every ? nextDue(now, every) : null, now);
     return id;
   }
+  // D58: MiniPay holds only USDm, USDC and USD₮ (docs.celo.org MiniPay overview, V26), so a naira link may be paid in USD₮
+  // at Textile's live rate. Only plain links: agreements and credit sales add up receipts in the link's own token.
+  const usdAlt = (l: any) => lc(l.token) === lc(TOKENS.cNGN)
+    && !db.prepare("SELECT 1 FROM agreements WHERE paylink_id = ?").get(l.id) && !db.prepare("SELECT 1 FROM credits WHERE paylink_id = ?").get(l.id);
   app.get("/api/paylinks/:id", async (req: any) => {
     const l = db.prepare("SELECT id, owner, label, token, expected_amount, every, next_due FROM paylinks WHERE id = ?").get(req.params.id) as any;
     if (!l) throw new HttpError(404, "pay link not found");
-    return { ...l, symbol: sym(l.token), code: opts.code };
+    return { ...l, symbol: sym(l.token), code: opts.code, usdAlt: usdAlt(l), usdToken: TOKENS.USDT };
+  });
+  /** How much USD₮ pays a naira amount, at Textile's first price level (1 USD₮ lot); rounded up to the payer's cost. */
+  app.get("/api/paylinks/:id/usd", async (req: any) => {
+    const l = db.prepare("SELECT id, token FROM paylinks WHERE id = ?").get(req.params.id) as any;
+    if (!l || !usdAlt(l)) throw new HttpError(404, "this link can only be paid in its own token");
+    const amount = BigInt(String(req.query.amount ?? "0")); if (amount <= 0n) throw new HttpError(400, "give an amount");
+    const lv = await fetchLevels({ chainId: 42220, sellToken: TOKENS.USDT, buyToken: TOKENS.cNGN, apiKey: process.env.TEXTILE_API_KEY || undefined })
+      .catch(() => { throw new HttpError(503, "Textile's rate is not available right now; try again or pay in cNGN"); });
+    const first = lv.levels[0];
+    const usdt = (amount * first.sell + first.buy - 1n) / first.buy;
+    return { usdt: usdt.toString(), ngnPerUsd: Number(first.buy) / Number(first.sell), source: "Textile FX price level" };
   });
   app.post("/api/paylinks/:id/paid", async (req: any) => {
     const l = db.prepare("SELECT * FROM paylinks WHERE id = ?").get(req.params.id) as any;
@@ -385,15 +400,20 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     if (!/^0x[0-9a-fA-F]{64}$/.test(txHash ?? "")) throw new HttpError(400, "bad transaction hash");
     const existing = db.prepare("SELECT id FROM receipts WHERE tx_hash = ?").get(lc(txHash)) as any;
     if (existing) return { receiptId: existing.id };
-    const c = await confirmPayment(pc as never, { txHash, owner: l.owner, token: l.token, code: opts.code });
+    let paidToken = l.token;
+    let c = await confirmPayment(pc as never, { txHash, owner: l.owner, token: l.token, code: opts.code });
+    if (!c.ok && usdAlt(l)) { // paid in USD₮ instead (D58)
+      const u = await confirmPayment(pc as never, { txHash, owner: l.owner, token: TOKENS.USDT, code: opts.code });
+      if (u.ok) { c = u; paidToken = lc(TOKENS.USDT); }
+    }
     if (!c.ok) throw new HttpError(409, c.reason);
     const id = randomUUID().slice(0, 8);
-    db.prepare("INSERT INTO receipts (id, paylink_id, tx_hash, payer, amount, token, block_time, tag) VALUES (?,?,?,?,?,?,?,?)").run(id, l.id, lc(txHash), lc(c.payer), c.amount.toString(), l.token, c.blockTime, c.tag);
+    db.prepare("INSERT INTO receipts (id, paylink_id, tx_hash, payer, amount, token, block_time, tag) VALUES (?,?,?,?,?,?,?,?)").run(id, l.id, lc(txHash), lc(c.payer), c.amount.toString(), paidToken, c.blockTime, c.tag);
     if (l.every) db.prepare("UPDATE paylinks SET next_due = ?, missed_alerted_for = NULL WHERE id = ?").run(nextDue(c.blockTime, l.every), l.id);
     const ag = db.prepare("SELECT id FROM agreements WHERE paylink_id = ?").get(l.id) as any;
     const pv = ag ? agreementView(ag.id) : null;
     const extra = pv ? `\n${pv.asset}: ${fmt(pv.progress.paid)} paid${pv.progress.outstanding !== null ? `, ${fmt(pv.progress.outstanding)} outstanding (${pv.progress.percent}%)` : ""}. Status: ${pv.progress.status}${pv.progress.lastPaymentPartial ? " (partial payment)" : ""}.` : "";
-    await alert(db, l.owner, "PaymentReceived", l.id, `Payment confirmed: ${fmt(c.amount)} ${sym(l.token)} for "${l.label}".${extra}\nReceipt: ${process.env.PUBLIC_BASE_URL ?? ""}/r/${id}`, txHash);
+    await alert(db, l.owner, "PaymentReceived", l.id, `Payment confirmed: ${fmt(c.amount)} ${sym(paidToken)} for "${l.label}"${paidToken !== l.token ? " (paid in dollars)" : ""}.${extra}\nReceipt: ${process.env.PUBLIC_BASE_URL ?? ""}/r/${id}`, txHash);
     return { receiptId: id };
   });
   app.get("/api/receipts/:id", async (req: any) => {

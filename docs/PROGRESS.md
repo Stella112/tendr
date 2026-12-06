@@ -53,3 +53,4 @@
 - 6 Dec ~23:30 GMT: security pass (D55): history has no secrets, pnpm audit clean, webhook 401 on bad secret, rate limit found not applied and fixed (limiter.ts, per visitor behind Caddy). README track mapping, threat model, docs/SUBMISSION.md and demo script updated for automatic conversion. Tests: API 160, packages 19.
 - 6 Dec ~23:50 GMT: D56 clear one-time setup text and Add CELO; Maris's wallet 0x95e6…3f6D found not yet set up (no code, nonce 0).
 - 6 Dec ~23:45 GMT: D57 pay links and operator links shown large with Copy / Share / Open; Book tab lists them with expected amount and next due.
+- 6 Dec ~23:55 GMT: D58 naira pay links payable in USD₮ at Textile's rate (default in MiniPay); V26 MiniPay finding. Tests: API 163, packages 19.

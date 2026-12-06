@@ -24,6 +24,7 @@ function useAction<T>() {
 function nice(e: unknown) {
   const m = (e as Error)?.message ?? String(e);
   if (/User rejected|denied/i.test(m)) return "You cancelled in your wallet.";
+  if (/transfer amount exceeds balance/i.test(m)) return "This wallet doesn't hold enough of this token for the payment. MiniPay holds dollars, not naira: choose Pay in USD₮.";
   if (/insufficient_funds|Not enough CELO|asset deficits/i.test(m)) return "Not enough in the owner wallet for network fees. A new wallet needs CELO once for its setup fee (about 11 CELO); after that a little USD₮ covers fees.";
   return m.length > 300 ? `${m.slice(0, 300)}…` : m;
 }
@@ -511,16 +512,31 @@ function Verify({ id }: { id: string }) {
 function Pay({ id }: { id: string }) {
   const { d, err } = useLoad(() => api(`/api/paylinks/${id}`), [id]);
   const [amt, setAmt] = useState(""); const a = useAction<string>();
+  const [usd, setUsd] = useState(isMiniPay()); const [q, setQ] = useState<any>(null); const [qErr, setQErr] = useState("");
   useEffect(() => { if (d?.expected_amount) setAmt(fmt(d.expected_amount)); }, [d]);
+  useEffect(() => {
+    setQ(null); setQErr("");
+    if (!d?.usdAlt || !usd || !amt || !(Number(amt) > 0)) return;
+    const t = setTimeout(() => api(`/api/paylinks/${id}/usd?amount=${parse6(amt)}`).then(setQ).catch((e) => setQErr(nice(e))), 300);
+    return () => clearTimeout(t);
+  }, [d, usd, amt]);
+  const inUsd = !!(d?.usdAlt && usd);
+  const usdShow = q ? (Number(q.usdt) / 1e6).toFixed(2) : "";
   return <div className="card">{d && <><h1>{d.label}</h1><p className="mut">You pay the owner's wallet directly: <code>{short(d.owner)}</code></p>
     <Field label={`Amount (${d.symbol})`} value={amt} set={setAmt} type="number" />
-    <button disabled={a.busy || !amt} onClick={() => a.run(async () => {
-      const c = await config(); const tx = await payTagged(d.token, d.owner, parse6(amt), c.code);
+    {d.usdAlt && <div className="seg" style={{ margin: "8px 0" }}>
+      <button className={inUsd ? "btn secondary" : "btn"} onClick={() => setUsd(false)}>Pay in {d.symbol}</button>
+      <button className={inUsd ? "btn" : "btn secondary"} onClick={() => setUsd(true)}>Pay in USD₮</button></div>}
+    {inUsd && <p className="mut">{isMiniPay() ? "MiniPay holds dollars, not naira, so you pay the same value in USD₮. " : ""}
+      {q ? <>{amt} {d.symbol} is about <b>{usdShow} USD₮</b> at Textile FX's current rate (₦{Math.round(q.ngnPerUsd).toLocaleString()} per $1). The owner receives USD₮.</> : qErr ? "" : "Getting the rate…"}</p>}
+    <button disabled={a.busy || !amt || (inUsd && !q)} onClick={() => a.run(async () => {
+      const c = await config();
+      const tx = inUsd ? await payTagged(d.usdToken, d.owner, BigInt(q.usdt), c.code) : await payTagged(d.token, d.owner, parse6(amt), c.code);
       await pc.waitForTransactionReceipt({ hash: tx });
       for (let i = 0; i < 5; i++) { try { return (await api(`/api/paylinks/${id}/paid`, { txHash: tx })).receiptId; } catch (e) { if (i === 4) throw e; await new Promise((r) => setTimeout(r, 3000)); } }
       return "";
-    })}>{a.busy ? "Paying…" : `Pay ${amt || ""} ${d.symbol}`}</button>
-    {a.res && <Ok>Paid. <a href={`#/r/${a.res}`}>Open your receipt</a></Ok>}</>}<Err m={err || a.err} /></div>;
+    })}>{a.busy ? "Paying…" : inUsd ? `Pay ${usdShow || "…"} USD₮` : `Pay ${amt || ""} ${d.symbol}`}</button>
+    {a.res && <Ok>Paid. <a href={`#/r/${a.res}`}>Open your receipt</a></Ok>}</>}<Err m={err || qErr || a.err} /></div>;
 }
 
 function Receipt({ id }: { id: string }) {

@@ -76,3 +76,10 @@
 - The Wallet card says whether the wallet's one-time Altana setup is done (EIP-7702 code present). If not, it explains that the first action pays Altana's $0.50 registration in CELO only (quoted 6 Dec for a new wallet: 11.41 CELO; USD₮ refused with "Not enough CELO for the registration"), and suggests 11.6 CELO.
 - "Your own wallet" gains "Add CELO" (plain CELO transfer from the connected wallet), shown only before setup. MiniPay holds no CELO; the app says to send CELO from another wallet or an exchange.
 - The CELO nudge now appears only before setup. After setup it asks for a little USD₮ for fees instead, since the agent pays in USD₮ (D54).
+
+## D58 Pay a naira link in USD₮ at Textile's rate (6 Dec 2026, Maris: "minipay, how do i change my usdt to cngn on minipay")
+- MiniPay can't hold or swap into cNGN (V26). So a plain cNGN pay link also accepts USD₮: the pay page offers "Pay in USD₮" (the default inside MiniPay). It shows the USD₮ amount from Textile's live price level (`GET /api/paylinks/:id/usd`, first level, rounded up in the owner's favour).
+- The payer still pays the owner's wallet directly, tagged. `/paid` first looks for a cNGN transfer and then a USD₮ one. The receipt records the token actually paid, and the owner's alert says "(paid in dollars)". The owner can turn the USD₮ into cNGN with automatic conversion (D54) or keep it.
+- Hire, rent-to-own and rental agreement links and credit-sale links stay cNGN only: their progress adds up receipts in one token. Mixing tokens there would misstate what is paid. The pay-in-dollars option is not shown on them, and a USD₮ transfer is refused (test `usdpay.test.ts`).
+- The rate shown is Textile's indicative level, not a firm quote. The payer pays the USD₮ figure shown, and no conversion happens at payment time.
+- No new token or integration: USD₮ and Textile are already in the product. A plain error now explains "transfer amount exceeds balance".

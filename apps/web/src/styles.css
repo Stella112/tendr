@@ -210,3 +210,7 @@ section.chat .chip.more { justify-self:start; }
 .linkcard .lc-btns button, .linkcard .lc-btns .btnlike { margin:0; padding:10px 6px; font-size:15px; }
 .btnlike { display:flex; align-items:center; justify-content:center; text-decoration:none; border-radius:12px; background:#e7ece4; color:var(--g); font-weight:600; font-size:15px; }
 .sec-h a { font-size:15px; text-decoration:none; }
+
+/* D58 pay-in-dollars toggle */
+.seg{display:flex;gap:8px}
+.seg .btn{flex:1;margin:0}

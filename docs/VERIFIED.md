@@ -264,3 +264,8 @@ USDT -> X on Celo, min sell 1 USDT for all; max sell right now: cNGN 25,669 USDT
   - top-up 1.00 USDT -> cNGN refused before sending with `spend_limit_exceeded`: the session's USDT cap (0.10/day) counts what the reactor pulls, not only fees. So the session's daily USD₮ cap is a second onchain limit on conversions;
   - revoke `0x527fbdcb…`, fee in USDT. Net for the run: +0.974578 USDT, -1,461.484 cNGN, 0 CELO (every fee paid in USDT).
 - V25b, after Maris topped up the test wallet: agent key grant with a 1.50 USDT/day cap `0x21900eb3…` (fee USDT); **top-up by the agent key through the server's Converter: 1.00 USDT -> 1,462.550522 cNGN `0xe067c574d6ee5188c43d2e811738737ae52798f3af7b7f19c18473137bba1175`, verifyTx `altana`, `celo_a31db52de193`**; cNGN 493.11 -> 1,955.66, covering the 1,493.11 need; reactor USDT allowance 1.00 -> 0 (the owner's limit is used up as designed); revoke `0x27b9ec45…`. Net: -1.018617 USDT (1.00 trade + fees), 0 CELO.
+
+## V26 MiniPay and naira pay links (6 Dec 2026)
+- MiniPay docs on docs.celo.org (read this session): MiniPay holds USDm, USDC and USD₮, has no CELO and pays gas in stablecoins. They describe no in-app swap, and cNGN is not among MiniPay's tokens.
+- Observed by Maris on a phone, 6 Dec ~23:40 GMT: the tendr pay page for the "keke" 10 cNGN link opened inside MiniPay and connected the MiniPay wallet. Paying failed before sending with "ERC20: transfer amount exceeds balance": the cNGN contract refused because the MiniPay wallet holds no cNGN. So the app loads and connects inside MiniPay. A completed signature inside MiniPay is still unconfirmed.
+- Consequence: a payer using MiniPay cannot pay a naira link in cNGN. See D58.
