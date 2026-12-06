@@ -39,6 +39,8 @@ export function openDb(path: string) {
     CREATE TABLE IF NOT EXISTS stock_moves (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, owner TEXT NOT NULL, kind TEXT NOT NULL, qty INTEGER NOT NULL,
       unit_cost TEXT, supplier TEXT, price TEXT, by TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS nonces (sig TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, owner TEXT NOT NULL, text TEXT NOT NULL, amount TEXT, due INTEGER NOT NULL, every TEXT,
+      created_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL);
   `);
   // Columns added after launch: add them to an existing database, ignore if already there.
   for (const sql of ["ALTER TABLE requests ADD COLUMN invoice_number TEXT", "ALTER TABLE requests ADD COLUMN invoice_amount TEXT", "ALTER TABLE mandates ADD COLUMN require_invoice INTEGER NOT NULL DEFAULT 0",

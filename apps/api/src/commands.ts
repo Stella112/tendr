@@ -2,6 +2,7 @@
 // rule 10). Anything that moves money or changes records is shown back first and runs only when the owner
 // confirms with a second signature; payments then go through the same engine, caps, approvals and C1.
 import { spokenAmount, spokenInvoice } from "./drafts";
+import { everyText, parseWhen, whenText, withoutWhen, type Every } from "./reminders";
 
 export type Payee = { mandateId: string; mandateLabel: string; address: string; label: string };
 export type ItemRef = { id: string; name: string; unit: string; sellPrice: string | null };
@@ -26,6 +27,9 @@ export type Command =
   | { kind: "agreementStatus"; agreementId: string | null }
   | { kind: "surplus" }
   | { kind: "fund"; usdt: string | null }
+  | { kind: "remind"; text: string; due: number; every: Every | null; amount: string | null; needsSubject: boolean; summary: string }
+  | { kind: "calendar" }
+  | { kind: "lastPaid"; payee: string | null; payeeLabel: string | null }
   | { kind: "unclear"; reason: string; followUp?: boolean };
 
 const ADDR = /0x[0-9a-fA-F]{40}\b/g;
@@ -68,10 +72,33 @@ export function normalise(text: string) {
   return s.trim();
 }
 
-export function parseCommand(rawText: string, ctx: { payees: Payee[]; items: ItemRef[]; mandates?: MandateRef[]; projects?: ProjectRef[]; agreements?: AgreementRef[] }): Command {
+export function parseCommand(rawText: string, ctx: { payees: Payee[]; items: ItemRef[]; mandates?: MandateRef[]; projects?: ProjectRef[]; agreements?: AgreementRef[]; now?: number }): Command {
   const text = normalise(rawText);
   const t = text.trim().toLowerCase();
   if (!t) return { kind: "unclear", reason: "Type an instruction." };
+  const now = ctx.now ?? Math.floor(Date.now() / 1000);
+
+  // Memory (D51): reminders, the calendar and what was paid before. A reminder only sends a message; it never pays.
+  if (/\b(calendar|coming up|upcoming|my reminders|what'?s due|what is due|due this week|due soon)\b/.test(t) && !/^(please )?remind\b/.test(t)) return { kind: "calendar" };
+  if (/\b(last time|last paid|last payment|previous(ly)?|before)\b/.test(t) && /\b(pa(y|id)|cost|charged?)\b/.test(t) && /^(how much|what|when|did|wetin)\b/.test(t)) {
+    const p = oneByName(t, ctx.payees, (x) => x.label);
+    return { kind: "lastPaid", payee: p && p !== "many" ? p.address : null, payeeLabel: p && p !== "many" ? p.label : null };
+  }
+  const remindWords = /^(please )?remind( me)?\b/.test(t);
+  const dueWords = !/^(pay|send|transfer|sold|sell|bought|received|who|how|what|which|when|did|wetin|is|are|has|have)\b/.test(t) && !/\bpay-?ins?\b|\bpay ?links?\b|\blinks?\b/.test(t)
+    && /\b(pays?|remits?|owes?|due|expires?|service|servicing|renew|inspection|inspect)\b/.test(t);
+  const when = remindWords || dueWords ? parseWhen(text, now) : null;
+  if (remindWords || (dueWords && when)) {
+    if (!when) return { kind: "unclear", followUp: true, reason: `When should I remind you? For example "tomorrow 9am", "on the 15th" or "every Friday".` };
+    if (when.due <= now) return { kind: "unclear", reason: "That time has already passed. Give a time in the future." };
+    let subject = withoutWhen(text, when).replace(/^(please\s+)?remind(\s+me)?(\s+(to|that|about|of))?\s*/i, "").replace(/^[\s,.:-]+|[\s,.:-]+$/g, "");
+    const amount = spokenAmount(subject.replace(/\b(keke|bus|car|tricycle|vehicle|shop|okada|invoice|inv|stage)\s*#?\d+\b/gi, " "));
+    const naira = amount && amount >= 50_000_000n ? amount : null;
+    const needsSubject = subject.replace(/\b(me|to|it|this|that|the|a)\b/gi, "").trim().length < 3;
+    subject = subject.charAt(0).toUpperCase() + subject.slice(1);
+    return { kind: "remind", text: subject.slice(0, 200), due: when.due, every: when.every, amount: naira ? naira.toString() : null, needsSubject,
+      summary: `Remind you on ${whenText(when.due)}${when.every ? `, then ${everyText(when.every)}` : ""}: "${needsSubject ? "…" : subject.slice(0, 200)}"${naira ? ` (₦${money(naira)})` : ""}. I'll message you here and on Telegram. A reminder never pays anything by itself.` };
+  }
   const addrs = [...text.matchAll(ADDR)].map((m) => ({ a: m[0], i: m.index! }));
   const noAddr = t.replace(ADDR, " wallet ");
   const projects = ctx.projects ?? []; const agreements = ctx.agreements ?? [];
@@ -169,6 +196,8 @@ export function parseCommand(rawText: string, ctx: { payees: Payee[]; items: Ite
   }
 
   if (/^(pay|send|transfer)\b/.test(t)) {
+    const later = parseWhen(text, now);
+    if (later && later.due - now > 6 * 3600) return { kind: "unclear", reason: `I can't schedule a payment for later. Say "remind me to ${text.trim()}" and I'll remind you then; you confirm the payment when it's due.` };
     const p = oneByName(t, ctx.payees, (x) => x.label);
     if (p === "many") return { kind: "unclear", reason: "That name matches more than one approved payee. Use the full name." };
     if (!p) return { kind: "unclear", reason: "No approved payee with that name. Add them to a mandate first, or check the spelling." };

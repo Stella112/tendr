@@ -34,6 +34,16 @@ Facts that apply to everything below:
 | Free wording via a model (OpenAI-compatible such as Fortytwo, or Anthropic) | Built, tested against a fake endpoint. Needs key; no live call made |
 | Invoice photo via the same provider | Built, tested against a fake endpoint. Needs key; no live call made |
 
+## Guardian Memory (D51)
+
+| What | Status |
+|---|---|
+| Reminders by chat, one-off and repeating, WAT | Built, tested (23 date tests; end-to-end test saves by chat, restarts on the same database file, fires once to Telegram, repeat rolls forward) |
+| Coming up list (reminders + pay-link dues, instalments, credit dues, project deadlines, key expiry) | Built, tested |
+| "How much did I pay X last time" from confirmed payments | Built, tested |
+| Warning when a payment is >20% above the last one to that payee | Built, tested |
+| Learned patterns, stored conversations, per-business time zones, Walrus, model reading of reminders | Missing (BACKLOG) |
+
 ## Proactive alerts (Telegram + in-app list)
 
 Built, tested: key granted/revoked/expiring, payment blocked, approval needed, paid, failed, stage claimed/confirmed/released/held, project created, funded/converted, pay-link payment received with receipt link, missed expected payment, restock order, stock count differs, low stock, protected money changed, daily summary. Not yet received on a real phone (V9 run pending).

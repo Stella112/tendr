@@ -94,6 +94,8 @@ A non-technical walkthrough is in [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md)
 
 ## Also built, on the same engine
 
+- **Guardian Memory:** tell Guardian "remind me tomorrow 9am", "Ade pays every Friday 35k" or "service Keke 003 every 3 months". It shows the reminder back, saves it only when you confirm, and sends it to Telegram and the app on time (West Africa Time), even with the app closed. Book shows everything coming up in the next 30 days. "How much did I pay Emeka Motors last time?" answers from confirmed onchain payments, and a payment more than 20% above the last one to the same payee gets a warning before you confirm. A reminder never pays anything (`docs/DECISIONS.md` D51).
+
 Each of these was added after the three modes and is covered by tests (`docs/PROGRESS.md`, `docs/DECISIONS.md` D32 to D45). None of them moves money outside the limits above.
 
 - **Rental, revenue-share and hire-purchase agreements** over pay links. The operator confirms the exact terms with a signature. tendr shows financial progress only (paid, arrears, percent), which is not a transfer of legal ownership.

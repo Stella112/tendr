@@ -615,10 +615,28 @@ const BOOK: Record<Mode, { ic: string; t: string; s: string; href: (w: string) =
 function BookTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerData> }) {
   const w = data.acct!.address; const o = data.d?.o;
   return <><h1>{MODES.find((m) => m.id === mode)!.label} book</h1>
+    <ComingUp wallet={w} />
     {BOOK[mode].map((b) => <a key={b.t} className="tile" href={b.href(w)}><span className="ic">{b.ic}</span><span className="grow"><b>{b.t}</b><span className="mut">{b.s}</span></span><span className="chev">›</span></a>)}
     {mode === "diaspora" && o?.projects.map((p: any) => <a key={p.id} className="tile" href={`#/project/${p.id}`}><span className="ic">📍</span><span className="grow"><b>{p.name}</b><span className="mut">Contractor {short(p.contractor)} · verifier {short(p.verifier)}</span></span><span className="chev">›</span></a>)}
     {o && <><div className="sec-h"><h2>Pay links</h2></div>{o.paylinks.length ? o.paylinks.map((l: any) => <div key={l.id} className="tile"><span className="ic">🔗</span><span className="grow"><b>{l.label}</b><code>{location.origin}/#/pay/{l.id}</code></span></div>) : <p className="mut">None yet.</p>}</>}
   </>;
+}
+
+/** Guardian Memory (D51): reminders the owner set by chat, plus dates already in the records, for the next 30 days. */
+const SOURCE: Record<string, string> = { reminder: "⏰", paylink: "🔗", agreement: "🧾", credit: "💳", project: "🏗️", key: "🔑" };
+function ComingUp({ wallet }: { wallet: string }) {
+  const { d, err, reload } = useLoad(() => api(`/api/owner/${wallet}/calendar`), [wallet]); const x = useAction<any>(); const [all, setAll] = useState(false);
+  const items: any[] = d?.items ?? []; const shown = all ? items : items.slice(0, 5);
+  const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return <div className="card"><h2 style={{ marginTop: 0 }}>Coming up</h2>
+    {!d && !err && <p className="mut">Loading…</p>}
+    {d && !items.length && <p className="mut">Nothing due in the next 30 days. Tell Guardian, for example "remind me to service Keke 003 every 3 months" or "Ade pays every Friday 35k".</p>}
+    {shown.map((i, k) => <div key={`${i.source}${i.id ?? ""}${i.at}${k}`} className="row"><span>{SOURCE[i.source] ?? "•"} <b>{when(i.at)}</b> {i.title}{i.amount ? ` ₦${fmt(i.amount)}` : ""}{i.repeat ? <span className="mut"> ({i.repeat})</span> : null}</span>
+      {i.source === "reminder" && <button className="secondary" style={{ width: "auto", padding: "4px 10px", marginTop: 0 }} disabled={x.busy}
+        onClick={() => x.run(async () => { const r = await api(`/api/reminders/${i.id}/delete`, await ownerSigned("delete-reminder", {})); reload(); return r; })}>Delete</button>}</div>)}
+    {items.length > 5 && <button className="secondary" onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${items.length}`}</button>}
+    <p className="mut">Times in West Africa Time. ⏰ are reminders you set; the rest come from your pay links, agreements, credit sales, projects and agent key. Deleting a reminder deletes all its repeats.</p>
+    <Err m={err || x.err} /></div>;
 }
 
 function AgentKey({ data }: { data: ReturnType<typeof useOwnerData> }) {
@@ -683,16 +701,17 @@ const EXAMPLES: Record<Mode, (o: any) => string[]> = {
   shop: (o) => {
     const payee = o?.mandates?.filter((m: any) => m.mode === "shop").flatMap((m: any) => m.payees ?? [])[0]?.label;
     return o?.mandates?.some((m: any) => m.mode === "shop")
-      ? [payee ? `pay ${payee} 2,000 for invoice 12` : "add supplier Ade Foods 0x…", "sold 3 bags of rice for 13,500", "how much can I withdraw", "who owes me"]
+      ? [payee ? `pay ${payee} 2,000 for invoice 12` : "add supplier Ade Foods 0x…", "sold 3 bags of rice for 13,500", payee ? `how much did I pay ${payee} last time` : "who owes me", "remind me to pay the supplier on the 15th"]
       : ["set up shop: staff 0x…, supplier Mama Bisi 0x…, 5,000 per payment, 20,000 a week", "add item rice, bags, sell at 4,500, restock at 5", "how much came in this week"];
   },
   hire: (o) => [
     "daily pay-in for Keke 003, 9,500",
     ...(o?.agreements?.[0] ? [`how far ${o.agreements[0].asset}`] : []),
     "who never pay today",
+    "remind me to service Keke 003 every 3 months",
     o?.mandates?.some((m: any) => m.mode === "vehicle") ? "how much went out this week" : "set up repairs: driver 0x…, garage Mama Ngozi Motors 0x…, 20,000 per payment, 50,000 a week"],
   diaspora: (o) => o?.projects?.length
-    ? [`how far ${o.projects[0].name}`, `hold ${o.projects[0].name}`, "convert 50 dollars to naira", "how much can I withdraw"]
+    ? [`how far ${o.projects[0].name}`, `hold ${o.projects[0].name}`, "what's coming up", "convert 50 dollars to naira"]
     : ["create project Mum's house: contractor 0x…, verifier 0x…, stages 2,400,000, 3,000,000, 3,600,000", "convert 50 dollars to naira"],
 };
 const hour = () => { const h = new Date().getHours(); return h < 12 ? "Good morning." : h < 17 ? "Good afternoon." : "Good evening."; };

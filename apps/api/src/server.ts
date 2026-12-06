@@ -1,4 +1,5 @@
 import { parseCommand } from "./commands";
+import { addReminder, calendar, everyText, sendDueReminders, TZ_NAME, whenText } from "./reminders";
 import { greeting, nudges, type NudgeInput } from "./nudges";
 import { modelUnderstander, toSentence, type Understander } from "./understand";
 import { llmConfig, modelName } from "./llm";
@@ -517,6 +518,39 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     }
     if (c.kind === "fund") return said({ kind: c.kind, href: "#/fund", hrefLabel: "Open Fund",
       reply: `Converting dollars needs your own wallet to sign a live Textile FX quote, so I'll open it for you.${c.usdt ? ` Enter ${fmtN(c.usdt)} USD₮.` : ""} You see how much cNGN you get before you sign; the quote lasts about 30 seconds.` });
+    // Memory (D51): the calendar, what was paid before, and reminders. Facts come from recorded, confirmed payments.
+    if (c.kind === "calendar") {
+      const items = calendar(db, signer, Math.floor(Date.now() / 1000), 14);
+      return said({ kind: c.kind, href: "#/app/book", hrefLabel: "Open Coming up",
+        reply: items.length ? `Next 14 days (${TZ_NAME}):\n${items.slice(0, 12).map((i) => `• ${whenText(i.at)}: ${i.title}${i.amount ? ` ₦${fmtN(i.amount)}` : ""}${i.repeat ? ` (${i.repeat})` : ""}`).join("\n")}`
+          : `Nothing due in the next 14 days. Say "remind me …" to add something.` });
+    }
+    if (c.kind === "lastPaid") {
+      const rows = paidTo(signer, c.payee, 3);
+      if (!rows.length) return said({ kind: c.kind, reply: c.payeeLabel ? `I have no confirmed payment to ${c.payeeLabel} through tendr yet.` : "I have no confirmed payments through tendr yet." });
+      return said({ kind: c.kind, reply: `${rows.map((r: any, i: number) => `${i === 0 ? "Last" : "Before that"}: ₦${fmtN(r.amount)} to ${r.label} on ${whenText(r.at)}${r.invoice_number ? `, invoice ${r.invoice_number}` : ""}. ${celoscan(r.tx_hash)}`).join("\n")}\nFrom confirmed onchain payments in your tendr records.` });
+    }
+    if (c.kind === "remind") {
+      if (c.needsSubject) {
+        // "Remind me tomorrow morning": the subject is the owner's previous message in this conversation.
+        const prev = (Array.isArray(body.history) ? body.history : []).filter((h: any) => h?.who === "you" && String(h.text ?? "").trim() && String(h.text).trim() !== text.trim()).pop();
+        if (!prev) return said({ kind: "unclear", reply: "What should I remind you about?", followUp: text.slice(0, 300) });
+        c.text = String(prev.text).slice(0, 200); c.summary = c.summary.replace(`"…"`, `"${c.text}"`);
+        understood = `${text.trim()}: ${c.text}`; // the chat confirms with this sentence, which carries the subject
+      }
+      if (!body.confirm) return said({ kind: c.kind, needsConfirm: true, reply: c.summary });
+      addReminder(db, { id: `rm_${randomUUID().slice(0, 8)}`, owner: signer, text: c.text, amount: c.amount, due: c.due, every: c.every, now: Math.floor(Date.now() / 1000) });
+      return said({ kind: c.kind, reply: `Reminder saved for ${whenText(c.due)}${c.every ? `, then ${everyText(c.every)}` : ""}. You'll find it in Book under Coming up, where you can delete it.` });
+    }
+    if (c.kind === "pay" && !body.confirm) {
+      // Price memory: compare with the last confirmed payment to the same payee before the owner confirms.
+      const last = paidTo(signer, c.payee, 1)[0];
+      if (last && BigInt(c.amount) * 100n > BigInt(last.amount) * 120n) {
+        const diff = BigInt(c.amount) - BigInt(last.amount); const pct = Number((diff * 1000n) / BigInt(last.amount)) / 10;
+        return said({ kind: c.kind, needsConfirm: true, priceJump: { last: last.amount, at: last.at, tx: last.tx_hash, percent: pct },
+          reply: `${c.summary}\nHeads up: last time you paid ${c.payeeLabel} ₦${fmtN(last.amount)} on ${whenText(last.at)} (confirmed onchain). This is ₦${fmtN(diff)} more (+${pct}%). You may want an updated quote before you confirm.` });
+      }
+    }
     if (c.kind === "project") {
       if ([c.contractor, c.verifier].some((a) => lc(a) === signer)) return said({ kind: "unclear", reply: "The contractor and the verifier can't be your own wallet." });
       return said({ kind: c.kind, needsConfirm: true, onchain: true, action: c, reply: c.summary });
@@ -559,6 +593,20 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     const r = c.kind === "sale" ? await stockMove(signer, { itemId: c.itemId, kind: "sale", qty: c.qty, price: c.unitPrice })
       : await stockMove(signer, { itemId: c.itemId, kind: "in", qty: c.qty, unitCost: c.unitCost, supplier: c.supplier });
     return said({ kind: c.kind, result: r, reply: `Recorded. ${c.itemName}: ${r.onHand} in stock.${(r as any).order ? ` Automatic restock order: ${(r as any).order.state}.` : ""}` });
+  });
+  /** Confirmed onchain payments from this owner's mandates, newest first, optionally to one payee. */
+  function paidTo(owner: string, payee: string | null, n: number) {
+    return db.prepare(`SELECT r.amount, r.at, r.tx_hash, r.invoice_number, COALESCE(y.label, r.payee) AS label FROM requests r JOIN mandates m ON m.id = r.mandate_id
+      LEFT JOIN payees y ON y.mandate_id = r.mandate_id AND lower(y.address) = lower(r.payee)
+      WHERE m.owner = ? AND r.state = 'Paid' AND r.tx_hash IS NOT NULL ${payee ? "AND lower(r.payee) = lower(?)" : ""} ORDER BY r.at DESC LIMIT ?`)
+      .all(...(payee ? [owner, payee, n] : [owner, n])) as any[];
+  }
+  app.get("/api/owner/:wallet/calendar", async (req: any) => ({ tz: TZ_NAME, items: calendar(db, lc(addr(req.params.wallet, "wallet")), Math.floor(Date.now() / 1000), 30) }));
+  app.post("/api/reminders/:id/delete", async (req: any) => {
+    const { signer } = await auth("delete-reminder", req);
+    const r = db.prepare("UPDATE reminders SET active = 0 WHERE id = ? AND owner = ? AND active = 1").run(String(req.params.id), signer);
+    if (!Number(r.changes)) throw new HttpError(404, "no such reminder");
+    return { ok: true };
   });
   // ---- Proactive Guardian (nudges.ts): messages built from recorded state, no model ----
   async function guardianState(owner: string, withBalance = true) {
@@ -800,6 +848,7 @@ export async function tick(db: Db, now = Math.floor(Date.now() / 1000)) {
     db.prepare("UPDATE paylinks SET missed_alerted_for = ? WHERE id = ?").run(l.next_due, l.id);
     await alert(db, l.owner, "MissedPayment", l.id, `Expected payment missed: "${l.label}"${l.expected_amount ? ` (${fmt(l.expected_amount)} ${sym(l.token)})` : ""} was due ${new Date(l.next_due * 1000).toUTCString()}. tendr cannot see cash or transfers made outside tendr.`);
   }
+  await sendDueReminders(db, now, (owner, ref, text) => alert(db, owner, "Reminder", ref, text));
   for (const s of db.prepare("SELECT * FROM sessions WHERE revoked = 0 AND warned = 0 AND expiry < ?").all(now + 48 * 3600) as any[]) {
     db.prepare("UPDATE sessions SET warned = 1 WHERE wallet = ?").run(s.wallet);
     await alert(db, s.wallet, "KeyExpiring", s.wallet, `Agent key expires ${new Date(s.expiry * 1000).toUTCString()}. Grant a new one in the dashboard to keep payments running.`);

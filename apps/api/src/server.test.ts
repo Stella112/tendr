@@ -9,8 +9,8 @@ const owner = privateKeyToAccount(generatePrivateKey());
 const operator = privateKeyToAccount(generatePrivateKey());
 const garage = "0x207E55dD33425f49EDcF15BF39f9336dc59dD446";
 
-function setup(payOk = true, reader: any = null, understander: any = null) {
-  const db = openDb(":memory:");
+function setup(payOk = true, reader: any = null, understander: any = null, dbIn?: ReturnType<typeof openDb>) {
+  const db = dbIn ?? openDb(":memory:");
   const calls: string[] = [];
   const fakeAgent: any = { sessionAddress: () => "0x0000000000000000000000000000000000000001", sessionPublicKey: () => "0x04",
     pay: async () => { calls.push("pay"); return payOk ? { ok: true, txHash: `0x${"ab".repeat(32)}` } : { ok: false, code: "unknown", message: "0xa0a30653. Try again" }; },
@@ -18,7 +18,7 @@ function setup(payOk = true, reader: any = null, understander: any = null) {
   const fakePc: any = { readContract: async ({ functionName }: any) => functionName === "balanceOf" ? 250_000_000n : functionName === "mandates"
     ? [owner.address, "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f", 150_000_000n, 250_000_000n, 604800n, 9_999_999_999n, 0n, 0n, false, false] : true };
   const s = buildServer({ db, c1: C1, code: "celo_a31db52de193", master: `0x${"11".repeat(32)}`, pc: fakePc, agent: fakeAgent, reader, understander });
-  db.prepare("INSERT INTO sessions (wallet, key_address, serialized, expiry) VALUES (?,?,?,?)").run(owner.address.toLowerCase(), "0x01", "{}", 9_999_999_999);
+  db.prepare("INSERT OR IGNORE INTO sessions (wallet, key_address, serialized, expiry) VALUES (?,?,?,?)").run(owner.address.toLowerCase(), "0x01", "{}", 9_999_999_999);
   return { ...s, calls };
 }
 async function signed(acct: typeof owner, action: string, body: unknown, ts = Math.floor(Date.now() / 1000)) {
@@ -325,6 +325,58 @@ describe("api", () => {
     const ask = await say("pay Mama Bisi Stores");
     expect(ask).toMatchObject({ kind: "unclear", reply: "How much should I pay Mama Bisi Stores?", followUp: "pay Mama Bisi Stores" });
     expect(await say("100", { pending: ask.followUp })).toMatchObject({ kind: "pay", needsConfirm: true, understood: "pay Mama Bisi Stores 100" });
+  });
+  it("guardian memory (D51): reminders by chat survive a restart and fire once; calendar; last payment; price jump warning", async () => {
+    const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+    const file = join(tmpdir(), `tendr-mem-${process.pid}-${Date.now()}.sqlite`);
+    const { app, db } = setup(true, null, null, openDb(file));
+    let t = Math.floor(Date.now() / 1000); const sg = (a: typeof owner, act: string, b: unknown) => signed(a, act, b, t--);
+    const say = async (text: string, extra: any = {}) => (await app.inject({ method: "POST", url: "/api/guardian", payload: await sg(owner, "guardian", { text, ...extra }) })).json();
+    await app.inject({ method: "POST", url: "/api/mandates", payload: await sg(owner, "register-mandate", { requireInvoice: false, c1Id: "1", operator: operator.address, mode: "vehicle", label: "Repairs", approvalThreshold: "120000000", payees: [{ address: garage, label: "Emeka Motors" }] }) });
+    const m = db.prepare("SELECT id FROM mandates").get() as any;
+    db.prepare("INSERT INTO requests (request_id, mandate_id, payee, amount, requested_by, state, tx_hash, at) VALUES ('0x01', ?, ?, '18000000000', ?, 'Paid', ?, ?)")
+      .run(m.id, garage.toLowerCase(), operator.address.toLowerCase(), "0x" + "12".repeat(32), t - 12 * 86400);
+
+    // Memory from confirmed payments.
+    expect((await say("how much did I pay Emeka Motors last time")).reply).toMatch(/Last: ₦18,000 to Emeka Motors on .*celoscan\.io\/tx\/0x1212.*confirmed onchain/s);
+    const jump = await say("pay Emeka Motors 28000");
+    expect(jump).toMatchObject({ kind: "pay", needsConfirm: true, priceJump: { percent: 55.5 } });
+    expect(jump.reply).toMatch(/last time you paid Emeka Motors ₦18,000 .* This is ₦10,000 more \(\+55\.5%\)/);
+    expect((await say("pay Emeka Motors 18500")).priceJump).toBeUndefined();
+    expect((await say("pay Emeka Motors 28000 next week")).reply).toMatch(/can't schedule a payment for later/);
+
+    // "Remind me tomorrow morning" takes its subject from the previous message; nothing is saved before confirm.
+    const history = [{ who: "you", text: "Emeka is asking 28k for the tyre now" }, { who: "guardian", text: "…" }];
+    const pre = await say("remind me tomorrow morning", { history });
+    expect(pre).toMatchObject({ kind: "remind", needsConfirm: true, understood: "remind me tomorrow morning: Emeka is asking 28k for the tyre now" });
+    expect(pre.reply).toMatch(/9 AM WAT: "Emeka is asking 28k for the tyre now"/);
+    expect(db.prepare("SELECT COUNT(*) n FROM reminders").get()).toEqual({ n: 0 });
+    await say(pre.understood, { confirm: true }); // what the chat sends on "Do it"
+    expect((await say("Ade pays every Friday 35k", { confirm: true })).reply).toMatch(/then every Friday/);
+    expect((await say("remind me")).reply).toMatch(/When should I remind you/);
+    expect((await say("who owes today")).kind).toBe("owing");
+
+    const cal = (await app.inject({ method: "GET", url: `/api/owner/${owner.address}/calendar` })).json();
+    expect(cal.tz).toBe("WAT");
+    expect(cal.items.filter((i: any) => i.source === "reminder").map((i: any) => i.title)).toEqual(expect.arrayContaining(["Emeka is asking 28k for the tyre now", "Ade pays 35k"]));
+    expect((await say("what's coming up")).reply).toMatch(/Next 14 days \(WAT\):\n• .*Emeka is asking/);
+
+    // Restart: a new server on the same file. The one-off fires once; the repeat moves to next week and fires once.
+    const s2 = setup(true, null, null, openDb(file)); const sent: string[] = [];
+    const { setSender } = await import("./notify"); setSender(async (_c, text) => { sent.push(text); });
+    s2.db.prepare("INSERT OR REPLACE INTO users (wallet, telegram_chat_id) VALUES (?, '42')").run(owner.address.toLowerCase());
+    const far = Math.floor(Date.now() / 1000) + 8 * 86400;
+    await tick(s2.db, far); await tick(s2.db, far + 60);
+    setSender(null);
+    expect(sent.filter((x) => /^Reminder: Emeka is asking/.test(x))).toHaveLength(1);
+    expect(sent.filter((x) => /^Reminder: Ade pays 35k \(₦35,000\)\. Next: Fri/.test(x))).toHaveLength(1);
+    expect((s2.db.prepare("SELECT COUNT(*) n FROM events WHERE kind = 'Reminder'").get() as any).n).toBe(2);
+
+    // Delete from the calendar: only the owner, only once.
+    const id = (s2.db.prepare("SELECT id FROM reminders WHERE active = 1").get() as any).id;
+    expect((await s2.app.inject({ method: "POST", url: `/api/reminders/${id}/delete`, payload: await sg(operator, "delete-reminder", {}) })).statusCode).toBe(404);
+    expect((await s2.app.inject({ method: "POST", url: `/api/reminders/${id}/delete`, payload: await sg(owner, "delete-reminder", {}) })).statusCode).toBe(200);
+    expect(s2.db.prepare("SELECT COUNT(*) n FROM reminders WHERE active = 1").get()).toEqual({ n: 0 });
   });
   it("guardian free wording in Pidgin for Hire: the model's reading is re-read by the rules and previewed; nothing is created before confirm", async () => {
     const understander = async () => ({ intent: "paylink", label: "Keke 003", amount: "9500", every: "day", payees: [] });
