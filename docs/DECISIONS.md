@@ -83,3 +83,7 @@
 - Hire, rent-to-own and rental agreement links and credit-sale links stay cNGN only: their progress adds up receipts in one token. Mixing tokens there would misstate what is paid. The pay-in-dollars option is not shown on them, and a USD₮ transfer is refused (test `usdpay.test.ts`).
 - The rate shown is Textile's indicative level, not a firm quote. The payer pays the USD₮ figure shown, and no conversion happens at payment time.
 - No new token or integration: USD₮ and Textile are already in the product. A plain error now explains "transfer amount exceeds balance".
+
+## D59 Pay page checks the payer's balance first (6 Dec 2026, Maris: "Yes, add it")
+- Before the payer taps Pay, the page reads their wallet's balances of the link's token and USD₮. It uses `eth_accounts`, which shows no prompt; inside MiniPay the wallet connects by itself. It shows them, and if the chosen token is short it says how much is needed, suggests the other token when that one covers it, and disables Pay. "Check again" re-reads.
+- Reason: MiniPay users often hold USDm, which tendr does not accept (no new token without Maris's written OK). A clear message beats a failed "transfer amount exceeds balance". If the balance read fails, the page behaves as before.

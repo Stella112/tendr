@@ -522,6 +522,20 @@ function Pay({ id }: { id: string }) {
   }, [d, usd, amt]);
   const inUsd = !!(d?.usdAlt && usd);
   const usdShow = q ? fmt(q.usdt) : "";
+  // The payer's balances, read without a prompt (eth_accounts), so nobody taps Pay for a payment their wallet can't cover.
+  const [me, setMe] = useState<{ a: Address; tok: bigint; usdt: bigint } | null>(null); const [nb, setNb] = useState(0);
+  useEffect(() => {
+    if (!d || !window.ethereum) return;
+    (async () => {
+      const [a] = await window.ethereum!.request({ method: isMiniPay() ? "eth_requestAccounts" : "eth_accounts" });
+      if (!a) return;
+      const [tok, usdt] = await Promise.all([balanceOf(d.token, a), d.usdAlt ? balanceOf(d.usdToken, a) : Promise.resolve(0n)]);
+      setMe({ a, tok, usdt });
+    })().catch(() => setMe(null));
+  }, [d, nb]);
+  const need = inUsd ? (q ? BigInt(q.usdt) : null) : (amt && Number(amt) > 0 ? parse6(amt) : null);
+  const have = me ? (inUsd ? me.usdt : me.tok) : null;
+  const short_ = need !== null && have !== null && have < need;
   return <div className="card">{d && <><h1>{d.label}</h1><p className="mut">You pay the owner's wallet directly: <code>{short(d.owner)}</code></p>
     <Field label={`Amount (${d.symbol})`} value={amt} set={setAmt} type="number" />
     {d.usdAlt && <div className="seg" style={{ margin: "8px 0" }}>
@@ -529,7 +543,10 @@ function Pay({ id }: { id: string }) {
       <button className={inUsd ? "btn" : "btn secondary"} onClick={() => setUsd(true)}>Pay in USD₮</button></div>}
     {inUsd && <p className="mut">{isMiniPay() ? "MiniPay holds dollars, not naira, so you pay the same value in USD₮. " : ""}
       {q ? <>{amt} {d.symbol} is about <b>{usdShow} USD₮</b> at Textile FX's current rate (₦{Math.round(q.ngnPerUsd).toLocaleString()} per $1). The owner receives USD₮.</> : qErr ? "" : "Getting the rate…"}</p>}
-    <button disabled={a.busy || !amt || (inUsd && !q)} onClick={() => a.run(async () => {
+    {me && <p className="mut">Your wallet <code>{short(me.a)}</code> holds {fmt(me.tok)} {d.symbol}{d.usdAlt ? <> and {fmt(me.usdt)} USD₮</> : null}. <a href="" onClick={(e) => { e.preventDefault(); setNb(nb + 1); }}>Check again</a></p>}
+    {short_ && <div className="err">Not enough {inUsd ? "USD₮" : d.symbol} in this wallet: this payment needs {fmt(need!)}, you have {fmt(have!)}.
+      {d.usdAlt && !inUsd && me!.usdt > 0n ? " Try Pay in USD₮." : d.usdAlt && inUsd && me!.tok >= parse6(amt || "0") && parse6(amt || "0") > 0n ? ` Try Pay in ${d.symbol}.` : inUsd ? " Add USD₮ to this wallet, then tap Check again. tendr accepts USD₮ only, not other dollar tokens." : ` Add ${d.symbol} to this wallet, then tap Check again.`}</div>}
+    <button disabled={a.busy || !amt || (inUsd && !q) || short_} onClick={() => a.run(async () => {
       const c = await config();
       const tx = inUsd ? await payTagged(d.usdToken, d.owner, BigInt(q.usdt), c.code) : await payTagged(d.token, d.owner, parse6(amt), c.code);
       await pc.waitForTransactionReceipt({ hash: tx });
