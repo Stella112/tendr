@@ -1,8 +1,8 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { getAddress, isAddress, parseUnits, type Address, type Hex } from "viem";
 import "./styles.css";
-import { api, balanceOf, config, connectFundingWallet, fundingWallet, hasInjectedWallet, isMiniPay, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, phoneWallet, scan, setOwnerKey, short } from "./lib";
+import { api, balanceOf, config, connectFundingWallet, fundingWallet, hasInjectedWallet, isMiniPay, fmt, forgetOwnerKey, newOwnerKey, ownerAddress, hasOwner, ownerPasskey, passkeySupported, ownerSigned, parse6, pc, payTagged, phoneSigned, sendCelo, walletSetUp, SETUP_CELO, phoneWallet, scan, setOwnerKey, short } from "./lib";
 import { Landing } from "./landing";
 import { addPayeeOnchain, createMandate, createPasskeyOwner, createProject, recoverPasskeyOwner, executeSwap, grantAgent, AGENT_FEE_CAP_CELO, payRefund, setConversionLimit, sendToOwnWallet, quoteCngnToUsdt, quoteUsdtToCngn, revokeAgent } from "./owner";
 
@@ -94,7 +94,7 @@ function OwnerSetup({ done }: { done: () => void }) {
       <button className="secondary" onClick={() => a.run(async () => { setOwnerKey(k.trim() as Hex); done(); return null as any; })}>Use this key</button>
       <Err m={a.err} />
     </>}
-    {path && path !== "minipay" && <p className="mut">Creating the account is free. Its first action (for example setting up a shop) pays Altana's one-time $0.50 registration, which Altana charges in CELO (about 11 CELO today, plus about 1 CELO relay fee). After that, your own actions cost about $0.003 each in USD₮ when the wallet holds a little USD₮. Payments the agent makes for you still pay a small relay fee in CELO (about 0.1–0.3 CELO each), so keep a little CELO. Converting dollars on Textile FX needs a backup-key wallet for now.</p>}
+    {path && path !== "minipay" && <p className="mut">Creating the account is free. Its first action (for example setting up a shop) pays Altana's one-time $0.50 registration, which Altana charges in CELO (about 11 CELO today, plus about 1 CELO relay fee). After that, your own actions cost about $0.003 each in USD₮ when the wallet holds a little USD₮. Payments the agent makes pay their fee in USD₮ too. Converting dollars on Textile FX needs a backup-key wallet for now.</p>}
     {path && !mp && <button className="secondary" onClick={() => setPath("")}>‹ Other ways to start</button>}
   </div>;
 }
@@ -524,8 +524,8 @@ function useOwnerData() {
   const r = useLoad(async () => {
     if (!acct) return null;
     const c = await config();
-    const [o, celo, cngn, usdt, alloc] = await Promise.all([api(`/api/owner/${acct.address}`), pc.getBalance({ address: acct.address }), balanceOf(c.tokens.cNGN, acct.address), balanceOf(c.tokens.USDT, acct.address), api(`/api/owner/${acct.address}/allocation`).catch(() => null)]);
-    return { o, celo, cngn, usdt, alloc };
+    const [o, celo, cngn, usdt, alloc, setUp] = await Promise.all([api(`/api/owner/${acct.address}`), pc.getBalance({ address: acct.address }), balanceOf(c.tokens.cNGN, acct.address), balanceOf(c.tokens.USDT, acct.address), api(`/api/owner/${acct.address}/allocation`).catch(() => null), walletSetUp(acct.address).catch(() => true)]);
+    return { o, celo, cngn, usdt, alloc, setUp };
   }, []);
   return { acct, ...r };
 }
@@ -534,7 +534,8 @@ function attention(d: any, mode: Mode) {
   const out: { ic: string; t: string; s: string; href?: string; kind?: "info" }[] = [];
   if (!d) return out;
   const o = d.o;
-  if (d.celo < 300000000000000000n) out.push({ ic: "⛽", t: "Add CELO", s: d.o.mandates.length || d.o.projects.length ? "Payments the agent makes pay a small fee in CELO (about 0.1–0.3 each)." : "Your first setup pays Altana's one-time fee in CELO (about 11 CELO, $0.55). After that a little USD₮ covers your own actions.", href: "#/app/wallet" });
+  if (!d.setUp && d.celo < 11_000_000_000_000_000_000n) out.push({ ic: "⛽", t: "One-time setup: add CELO", s: `Your wallet's first action pays Altana's one-time $0.50 registration, and Altana takes it only in CELO (about ${SETUP_CELO} CELO). After that, fees are paid in USD₮.`, href: "#/app/wallet" });
+  else if (d.setUp && d.usdt < 50_000n && d.celo < 300_000_000_000_000_000n) out.push({ ic: "⛽", t: "Add a little USD₮ for fees", s: "Your actions and the agent's payments pay a fee of about $0.003–0.01 each in USD₮.", href: "#/app/wallet" });
   if (!o.telegramLinked) out.push({ ic: "💬", t: "Get alerts on Telegram", s: "Link @tendragentbot in 30 seconds.", href: "#/app/guardian", kind: "info" });
   if (mode === "shop") {
     const c = o.credits.filter((x: any) => x.state === "PendingApproval").length + o.refunds.filter((x: any) => x.state === "PendingApproval").length;
@@ -677,9 +678,11 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
     <div className="card"><div className="mut">Your wallet (only you hold the key)</div><code>{acct!.address}</code>
       <div className="row"><span>Naira (cNGN)</span><b>₦{d ? fmt(d.cngn) : "…"}</b></div>
       <div className="row"><span>Dollars (USD₮)</span><b>${d ? fmt(d.usdt) : "…"}</b></div>
-      <div className="row"><span>CELO (first-time setup fee)</span><b>{d ? fmt(d.celo, 18).slice(0, 6) : "…"}</b></div>
+      <div className="row"><span>CELO</span><b>{d ? fmt(d.celo, 18).slice(0, 6) : "…"}</b></div>
+      {d && (d.setUp ? <div className="row"><span>One-time setup</span><b>Done</b></div>
+        : <div className="ok" style={{ marginTop: 8 }}><b>One-time setup still to do.</b> Your wallet is a smart wallet from Altana. Its very first action (creating a shop, vehicle or project, or giving the agent its key) also registers it with Altana. Altana charges $0.50 for that, once, and takes it only in CELO: about <b>{SETUP_CELO} CELO</b> at today's price. USD₮ can't pay it. Add the CELO below from your own wallet, or send CELO to the address above. After setup you never need CELO again: fees are paid in USD₮.</div>)}
       <p className="mut">Your own actions pay fees in USD₮ when this wallet holds a little (about $0.003 each). The agent pays its fees in USD₮ too when its key allows it.</p></div>
-    <OwnWallet acct={acct!.address} usdt={d?.usdt} reload={data.reload} />
+    <OwnWallet acct={acct!.address} usdt={d?.usdt} reload={data.reload} setUp={d?.setUp ?? true} />
     {d?.alloc?.filter((t: any) => t.symbol === "cNGN").map((t: any) => <div key={t.symbol} className="card"><h2 style={{ marginTop: 0 }}>Where your naira is</h2>
       {t.reserves.map((r: any) => <div key={r.name} className="row"><span>{r.name}</span><span>₦{fmt(r.amount)}</span></div>)}
       {t.stageMoney !== "0" && <div className="row"><span>Unreleased project stages</span><span>₦{fmt(t.stageMoney)}</span></div>}
@@ -692,10 +695,11 @@ function WalletTab({ data }: { data: ReturnType<typeof useOwnerData> }) {
 }
 
 /** The owner's own phone wallet (MiniPay or other): add USD₮ to the tendr wallet, or take it back. */
-function OwnWallet({ acct, usdt, reload }: { acct: Address; usdt?: bigint; reload: () => void }) {
-  const [own, setOwn] = useState(fundingWallet()); const [amt, setAmt] = useState(""); const [back, setBack] = useState("");
-  const c = useAction<string>(); const add = useAction<string>(); const out = useAction<string>();
+function OwnWallet({ acct, usdt, reload, setUp }: { acct: Address; usdt?: bigint; reload: () => void; setUp: boolean }) {
+  const [own, setOwn] = useState(fundingWallet()); const [amt, setAmt] = useState(""); const [back, setBack] = useState(""); const [cel, setCel] = useState(SETUP_CELO);
+  const c = useAction<string>(); const add = useAction<string>(); const out = useAction<string>(); const addC = useAction<string>();
   const ownBal = useLoad(async () => (own ? balanceOf((await config()).tokens.USDT, own as Address) : null), [own, add.res, out.res]);
+  const ownCelo = useLoad(async () => (own ? pc.getBalance({ address: own as Address }) : null), [own, addC.res]);
   useEffect(() => { if (isMiniPay() && !own) c.run(async () => { const a = await connectFundingWallet(); setOwn(a); return a; }); }, []);
   const name = isMiniPay() ? "MiniPay" : "your wallet";
   return <div className="card"><h2 style={{ marginTop: 0 }}>{isMiniPay() ? "MiniPay" : "Your own wallet"}</h2>
@@ -715,6 +719,16 @@ function OwnWallet({ acct, usdt, reload }: { acct: Address; usdt?: bigint; reloa
           const k = await config(); const tx = await sendToOwnWallet(k.tokens.USDT, own as Address, parse6(back)); reload(); return tx;
         })}>{out.busy ? "Sending…" : `Send ${back || ""} to ${name}`}</button>
         {out.res && <Ok>Sent. <Tx h={out.res} /></Ok>}<Err m={out.err} />
+        {!setUp && <>
+          <div className="row" style={{ marginTop: 12 }}><span>CELO in {name}</span><b>{ownCelo.d == null ? "…" : fmt(ownCelo.d, 18).slice(0, 7)}</b></div>
+          <Field label={`Add CELO for the one-time setup (about ${SETUP_CELO})`} value={cel} set={setCel} type="number" ph={SETUP_CELO} />
+          <button disabled={addC.busy || !(Number(cel) > 0) || !hasInjectedWallet()} onClick={() => addC.run(async () => {
+            const wc = await phoneWallet(); if (wc.account!.address.toLowerCase() !== own.toLowerCase()) throw new Error(`Switch to ${short(own)} in your wallet app first.`);
+            const tx = await sendCelo(acct, parseUnits(cel, 18)); await pc.waitForTransactionReceipt({ hash: tx }); reload(); return tx;
+          })}>{addC.busy ? "Confirm in your wallet…" : `Add ${cel || ""} CELO from ${name}`}</button>
+          {isMiniPay() && <p className="mut">MiniPay holds stablecoins, not CELO. Send CELO from another wallet or an exchange to the tendr address above.</p>}
+          {addC.res && <Ok>Added. <Tx h={addC.res} /></Ok>}<Err m={addC.err} />
+        </>}
       </>}
   </div>;
 }

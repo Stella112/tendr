@@ -71,3 +71,8 @@
 ## D55 Rate limit fixed; security pass before submission (6 Dec 2026)
 - Found: `@fastify/rate-limit` was registered without `await`, and no route got its hook: 125 rapid requests got no 429 and no header. Replaced it with `apps/api/src/limiter.ts`, a global onRequest hook on `/api/*` (120 a minute per visitor, `config.limit` per route; invoice photo 10). Fastify `trustProxy` is limited to 127.0.0.1 and ::1 (Caddy on the same host), so each visitor gets their own count. Tests in `limiter.test.ts`. The plugin dependency is removed.
 - Same pass: no secret from `.env` (16 values) anywhere in `git log --all -p`; no key-shaped strings; no `.env`, database or key file ever committed. `pnpm audit`: no known vulnerabilities (prod and dev). Live webhook: wrong or missing Telegram secret, HTTP 401.
+
+## D56 Clear one-time setup and a CELO top-up (6 Dec 2026, Maris: "i don't understand the celo set up, also why no option to top up celo")
+- The Wallet card says whether the wallet's one-time Altana setup is done (EIP-7702 code present). If not, it explains that the first action pays Altana's $0.50 registration in CELO only (quoted 6 Dec for a new wallet: 11.41 CELO; USD₮ refused with "Not enough CELO for the registration"), and suggests 11.6 CELO.
+- "Your own wallet" gains "Add CELO" (plain CELO transfer from the connected wallet), shown only before setup. MiniPay holds no CELO; the app says to send CELO from another wallet or an exchange.
+- The CELO nudge now appears only before setup. After setup it asks for a little USD₮ for fees instead, since the agent pays in USD₮ (D54).

@@ -71,6 +71,16 @@ export async function phoneSigned(action: string, body: unknown) {
   const signature = await wc.signMessage({ account: wc.account!, message: authMessage(action, body, ts) });
   return { signer: wc.account!.address, ts, body, signature };
 }
+/** Plain CELO transfer from the phone wallet to the owner's tendr wallet (the one-time Altana setup fee, V21). */
+export async function sendCelo(to: Address, amount: bigint) {
+  const wc = await phoneWallet();
+  return wc.sendTransaction({ account: wc.account!, to, value: amount, chain: celo });
+}
+/** An Altana wallet that has done its first action carries EIP-7702 delegation code (0xef0100…). */
+export async function walletSetUp(a: Address) { const c = await pc.getCode({ address: a }); return !!c && c !== "0x"; }
+/** Altana's one-time registration, quoted 6 Dec for a new wallet: 11.41 CELO ($0.50 priced in CELO). We suggest a little more. */
+export const SETUP_CELO = "11.6";
+
 export async function payTagged(token: Address, to: Address, amount: bigint, code: string) {
   const wc = await phoneWallet();
   const data = concat([encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] }), toDataSuffix(code)]);
