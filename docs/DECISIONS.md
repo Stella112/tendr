@@ -67,3 +67,7 @@
 - The agent never gets `approve`: Altana does not document whether spend caps count approvals, so the owner approves the reactor once instead.
 - Fees: new agent keys pay relay fees in USD₮ when allowed (falls back to CELO only when the USD₮ attempt was refused before sending); grants pay in USD₮ when the owner holds 0.05 USD₮ (0.0188 USDT vs 0.73 CELO quoted).
 - Older keys (before this change) cannot convert; the app says to grant again. Funding from the build wallet to the test owner (0.07 USDT) was team test money for fees.
+
+## D55 Rate limit fixed; security pass before submission (6 Dec 2026)
+- Found: `@fastify/rate-limit` was registered without `await`, and no route got its hook: 125 rapid requests got no 429 and no header. Replaced it with `apps/api/src/limiter.ts`, a global onRequest hook on `/api/*` (120 a minute per visitor, `config.limit` per route; invoice photo 10). Fastify `trustProxy` is limited to 127.0.0.1 and ::1 (Caddy on the same host), so each visitor gets their own count. Tests in `limiter.test.ts`. The plugin dependency is removed.
+- Same pass: no secret from `.env` (16 values) anywhere in `git log --all -p`; no key-shaped strings; no `.env`, database or key file ever committed. `pnpm audit`: no known vulnerabilities (prod and dev). Live webhook: wrong or missing Telegram secret, HTTP 401.

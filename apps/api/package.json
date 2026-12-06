@@ -9,7 +9,6 @@
   "dependencies": {
     "@altananetwork/sdk": "1.2.0",
     "@anthropic-ai/sdk": "1.17.0",
-    "@fastify/rate-limit": "11.3.0",
     "@fastify/static": "11.0.0",
     "@tendr/altana": "workspace:*",
     "@tendr/chain": "workspace:*",

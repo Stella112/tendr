@@ -50,3 +50,4 @@
 - 6 Dec ~21:45 GMT: review response (D53, V24): agent fee allowance 5 CELO/day, plain fee-limit failure reason, C1 cap reset time in WAT on the mandate page, session expiry proven on mainnet, AUDIT.md answers the 12 findings. Tests: API 138, packages 16.
 - 6 Dec ~22:15 GMT: automatic conversion (D54, V25): Textile API key quotes, top-up before payments, leftover sweep, owner conversion limit, agent USD₮ fees. Mainnet sweep 0x1987a0dd… tagged. Tests: API 156, packages 19.
 - 6 Dec ~22:35 GMT: V25b top-up proof after Maris funded the test wallet: agent key 1.00 USDT -> 1,462.55 cNGN 0xe067c574…, tagged, fees in USDT.
+- 6 Dec ~23:30 GMT: security pass (D55): history has no secrets, pnpm audit clean, webhook 401 on bad secret, rate limit found not applied and fixed (limiter.ts, per visitor behind Caddy). README track mapping, threat model, docs/SUBMISSION.md and demo script updated for automatic conversion. Tests: API 160, packages 19.

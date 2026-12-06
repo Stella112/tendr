@@ -8,7 +8,7 @@ import { onHand, reconcile, supplierPrices, type Move } from "./inventory";
 import { buildDraft, modelReader, draftFromText, MEDIA, type Reader } from "./drafts";
 import "dotenv/config";
 import Fastify from "fastify";
-import rateLimit from "@fastify/rate-limit";
+import { rateLimiter } from "./limiter";
 import fstatic from "@fastify/static";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -38,7 +38,7 @@ const lc = (a: string) => a.toLowerCase();
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const addr = (v: unknown, name: string): Address => { if (typeof v !== "string" || !isAddress(v)) throw new HttpError(400, `${name} is not a valid address`); return getAddress(v); };
 
-export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; understander?: Understander | null; passkey?: PasskeyAuth ; converter?: Converter }) {
+export function buildServer(opts: { db?: Db; c1: Address; code: string; master: Hex; pc?: ReturnType<typeof publicClient>; agent?: Agent; webDir?: string; reader?: Reader | null; understander?: Understander | null; passkey?: PasskeyAuth ; converter?: Converter ; rateLimit?: number }) {
   const db = opts.db ?? openDb(process.env.DATABASE_PATH ?? "./data/tendr.sqlite");
   const pc = opts.pc ?? publicClient();
   const agent = opts.agent ?? new Agent(opts.master, opts.code, opts.c1, db);
@@ -46,8 +46,22 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     swap: (w, tx) => agent.swap(w, tx), alert: (o, k, r, t, tx) => alert(db, o, k, r, t, tx) }));
   const sessionFor = (w: string) => { const r = db.prepare("SELECT expiry, revoked FROM sessions WHERE wallet = ?").get(lc(w)) as any; return r ? { expiry: r.expiry, revoked: !!r.revoked } : null; };
   const engine = () => loadEngine(db, opts.c1, sessionFor);
-  const app = Fastify({ logger: false, bodyLimit: 64 * 1024 });
-  app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+  // Caddy on the same host forwards the visitor's address; trust only that hop, so each visitor gets their own limit.
+  const app = Fastify({ logger: false, bodyLimit: 64 * 1024, trustProxy: ["127.0.0.1", "::1"] });
+  // API rate limit (C10, D55): 120 requests a minute per visitor; a route can set a lower `config.limit` of its own.
+  const limit = rateLimiter({ max: opts.rateLimit ?? 120, windowMs: 60_000 });
+  app.addHook("onRequest", async (req: any, reply: any) => {
+    if (!req.url.startsWith("/api/")) return;
+    const own = req.routeOptions?.config?.limit as number | undefined;
+    const g = limit(req.ip); const r = own ? limit(`${req.ip} ${req.routeOptions.url}`, own) : g;
+    const tight = r.remaining < g.remaining ? r : g;
+    reply.header("x-ratelimit-limit", tight.limit).header("x-ratelimit-remaining", tight.remaining);
+    if (!g.ok || !r.ok) {
+      reply.code(429).header("retry-after", Math.ceil(Math.max(g.ok ? 0 : g.resetMs, r.ok ? 0 : r.resetMs) / 1000))
+        .send({ error: "Too many requests. Wait a minute and try again." });
+      return reply;
+    }
+  });
 
   app.setErrorHandler((err: any, _req, reply) => {
     const status = err instanceof HttpError ? err.status : err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
@@ -184,7 +198,7 @@ export function buildServer(opts: { db?: Db; c1: Address; code: string; master: 
     return { ok: true };
   });
 
-  app.post("/api/mandates/:id/draft-from-photo", { bodyLimit: 6 * 1024 * 1024, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req: any) => {
+  app.post("/api/mandates/:id/draft-from-photo", { bodyLimit: 6 * 1024 * 1024, config: { limit: 10 } }, async (req: any) => {
     if (!reader) throw new HttpError(503, "reading invoice photos is not switched on for this tendr server");
     const { signer, body } = await auth("draft-from-photo", req);
     const m = db.prepare("SELECT id, operator FROM mandates WHERE id = ?").get(String(req.params.id)) as any;
