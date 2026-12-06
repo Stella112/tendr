@@ -59,7 +59,7 @@ Every call to an outside service was checked against official docs first. Source
 | | Local stablecoin reaches a recipient | cNGN stage releases to the contractor: [`0x4c473297…fe9f`](https://celoscan.io/tx/0x4c47329726725d0bf09586f14c760c36cb183924c289ef77b4b688208b87fe9f), [`0xdcecc726…d2e8`](https://celoscan.io/tx/0xdcecc726d42d5966fb0cd5fa9d0ca945bd77db1a5a1f74b40aeb0fe4ce49d2e8). The recipient so far is our own test wallet: see Limitations. |
 | Altana: Smart Agentic Wallets | Agent acts from an Altana wallet under a capped, expiring, revocable session key | Grant [`0x019e5549…a23f`](https://celoscan.io/tx/0x019e5549f88b5c9e5c57022b29acd0b756c9decda123cdef20164a64b2a8a23f), agent payment [`0x1b246b1c…0fe3`](https://celoscan.io/tx/0x1b246b1c19de81f095462c30a3174a1aa25fe0b28220977fe5ac6a1763f80fe3), over-cap payment reverted onchain [`0xee96efc3…f2f3`](https://celoscan.io/tx/0xee96efc36bfb827a1745c3a036e559db10649a9c85391b4e72e39372ec16f2f3), revoke [`0xf899433c…e98f`](https://celoscan.io/tx/0xf899433ca39069223b2efb4b2425504136f92b4cbfa0a328fe9c5a383ce7e98f) |
 | All tracks | ERC-8004 identity | agentId 10243, registration [`0xc2364719…72a2`](https://celoscan.io/tx/0xc236471937b1dd3de3f65e5c402e9be9e20ee92b53e4a5a8f9981b58a85672a2) |
-| Self Agent ID | Not entered | Two registration attempts failed (a network timeout, then the Self app declined the scan), and the human check failed gate G3 (`docs/VERIFIED.md` V4). |
+| Self Agent ID | Not entered | Registration did not complete (a network timeout, then the Self app declined the scan), the Self-gated x402 service was not built, and the human check failed gate G3 (`docs/VERIFIED.md` V4, `docs/DECISIONS.md` D46). |
 
 Every tagged transaction we know of is listed in [`docs/EVIDENCE.md`](docs/EVIDENCE.md). That file is rebuilt and re-checked onchain by `scripts/evidence.ts`.
 
@@ -108,7 +108,7 @@ Each of these was added after the three modes and is covered by tests (`docs/PRO
 - **Passkey owner wallets:** the owner can create the wallet with a passkey (fingerprint, face or PIN) instead of a backup key, and sign back in on a new phone through their Google or Apple account. Not yet tested on a phone or on mainnet; Textile funding still needs a backup-key wallet.
 - **Converting surplus to USDT:** the owner converts surplus cNGN (never protected money or unreleased stages) back to USDT through Textile FX, in one tagged transaction. Tested on mainnet: 1,451 cNGN → 0.999172 USDT, tagged ([`0x2cf2da06…c6cd`](https://celoscan.io/tx/0x2cf2da062786a018953be0426554948d85c8c11c3a932d25bb7311f71e8ac6cd), `docs/VERIFIED.md` V15).
 
-Not built: transcribing recorded audio files (for example forwarded WhatsApp voice notes), WhatsApp beyond receipt links, bank-alert checking (tendr can't see bank transfers or cash), Agent Vault.
+Not built: transcribing recorded audio files (for example forwarded WhatsApp voice notes), WhatsApp beyond receipt links, bank-alert checking (tendr can't see bank transfers or cash), Agent Vault, and rental deposits, bookings and occupancy records (`docs/BACKLOG.md`).
 
 ## Threat model
 

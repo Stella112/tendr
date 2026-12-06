@@ -40,3 +40,4 @@
 - Tests: API 91, textile 10, chain 4, altana 2, contracts 30, all pass.
 - README: fixed stale test count and owner-key/passkey line, added the live-database and webhook facts.
 - Still open for submission: named users (MARIS TO FILL), independent users (0), Telegram alert run, phone/MiniPay run (V10), tester-guide screenshots, demo recording, AskBots issues.
+- 2026-12-06: Self track dropped (D46); Rental deposits, bookings and returns put in BACKLOG (D47). Docs only.
