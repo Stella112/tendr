@@ -4,6 +4,22 @@ Send each tester their **own** pay link. Create one on the dashboard with **New 
 
 ---
 
+## Quick version (7 Dec, after the MiniPay update)
+
+Hi [name]! I'm building **tendr** for a Celo hackathon. Can you help with a 2-minute test using your own MiniPay?
+
+1. Open this link **inside MiniPay** (paste it in MiniPay's browser): [PAY LINK]
+2. Tap **Pay in USD₮**. It shows the amount in dollars (a few cents) and your balance. You need a little **USD₮** in MiniPay; USDm/cUSD won't work.
+3. Tap **Pay** and confirm. Send me a screenshot of the receipt 🙏
+
+No sign-up, no personal details. The money goes straight from your wallet to mine.
+
+Optional, 1 more minute: send me your MiniPay wallet address (MiniPay → Receive) so I can add you as an approved supplier and pay you a few naira (cNGN) through tendr. You don't need to do anything else.
+
+Problem? Tap **Report a problem** on the page, or just tell me.
+
+---
+
 ## WhatsApp / Telegram version
 
 Hi [name]! I'm building **tendr** for a Celo hackathon. It lets people abroad pay for things at home (building projects, cars, shops) with limits enforced onchain.
