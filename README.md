@@ -44,7 +44,7 @@ payers / operators / contractors / verifiers: their own wallet (MiniPay or any i
 ```
 
 - `contracts/`: C1 `TendrMandates.sol` (Foundry, OpenZeppelin ECDSA/EIP-712). 30 Foundry tests: double release, wrong caller, wrong signer, unlisted payee, over per-payment cap, over period cap, paused, replay on another mandate, expired.
-- `apps/api`: Fastify API, mandate engine (C5), pay links and receipts, Telegram bot (grammY), SQLite (`node:sqlite`). 67 Vitest tests.
+- `apps/api`: Fastify API, mandate engine (C5), pay links and receipts, Telegram bot (grammY), SQLite (`node:sqlite`). 91 Vitest tests (plus 16 in `packages/`).
 - `apps/web`: Vite + React, mobile-first. Pages: owner dashboard, new project/vehicle/shop, fund, pay link, operator, contractor claim, verifier confirm, pay, receipt, agreements, report, shop credit and refunds, staff, protected money, stock.
 - `packages/chain`: viem client, attribution tag helpers. `packages/altana`: session grant/pay/revoke. `packages/textile`: keyless RFQ quote and checks.
 - `scripts/`: one spike per verification gate, plus `evidence.ts`.
@@ -82,18 +82,18 @@ A non-technical walkthrough is in [`docs/TESTER_GUIDE.md`](docs/TESTER_GUIDE.md)
 
 ## Limitations, said plainly
 
-- **No independent users yet.** Every transaction so far comes from our own test wallets. The real count will be stated here, without padding.
-- **The owner key lives in the owner's browser** (localStorage). Altana's passkey wallets would avoid this. We didn't ship them because there is no documented way for a passkey wallet to sign Textile's quote request, and testing costs about 11 CELO (`docs/VERIFIED.md` V12–V13, `docs/BACKLOG.md`).
+- **No independent users yet.** Every transaction so far comes from our own test wallets. A snapshot of the live database on 6 Dec 2026 held no owners, pay links or receipts. The real count will be stated here, without padding.
+- **Owner keys:** the owner either creates a passkey wallet (the key never leaves the phone's passkey store) or keeps a backup key in the browser (localStorage). Passkey wallets are not yet tested on a phone or mainnet, and they can't fund through Textile yet: there is no documented way for a passkey wallet to sign Textile's quote request (`docs/DECISIONS.md` D43, `docs/BACKLOG.md`).
 - **A new Altana wallet costs about 11 CELO** for its one-time onchain key registration ([top-up tx](https://celoscan.io/tx/0x44c944659515bf67bb47a86fa840dc6d2dd7d1213add2d8253ae069211588202)). Each later action costs about 0.1–0.3 CELO in relay fees.
 - **Altana session grants and revokes don't carry our attribution tag.** Payments and swaps through the wallet do (`altana,celo_a31db52de193`).
-- **Telegram alerts** run through [@tendragentbot](https://t.me/tendragentbot) (webhook on gettendr.xyz). A real alert run on a fresh account has not been recorded yet.
+- **Telegram alerts** run through [@tendragentbot](https://t.me/tendragentbot) (webhook on gettendr.xyz). On 6 Dec 2026 `getWebhookInfo` showed the webhook set with no pending updates. A real alert run on a fresh account has not been recorded yet.
 - **MiniPay** has not been tested (gate G5 is open).
 - tendr only sees payments made through its own pay links. It cannot see cash or bank transfers.
 - Not built: custody, fiat on- and off-ramps, KYC, disputes beyond hold and revoke, multi-contractor projects (`docs/BACKLOG.md`).
 
 ## Also built, on the same engine
 
-Each of these was added after the three modes and is covered by tests (`docs/PROGRESS.md`, `docs/DECISIONS.md` D32 to D38). None of them moves money outside the limits above.
+Each of these was added after the three modes and is covered by tests (`docs/PROGRESS.md`, `docs/DECISIONS.md` D32 to D45). None of them moves money outside the limits above.
 
 - **Rental, revenue-share and hire-purchase agreements** over pay links. The operator confirms the exact terms with a signature. tendr shows financial progress only (paid, arrears, percent), which is not a transfer of legal ownership.
 - **Ledger and reports:** money in and out through tendr by day, week or month, per asset, project or shop, plus a daily Telegram summary.

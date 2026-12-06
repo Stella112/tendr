@@ -30,3 +30,13 @@
 - Passkey owner wallets (D43, V16): create / sign back in with a passkey, owner actions signed by WebAuthn and checked against the wallet's onchain admin key (6 tests). Not yet run on a phone or mainnet. Textile funding still needs a backup-key wallet.
 - Guardian command box (D44): parser 6 tests, API test (preview then confirm, approval above threshold, unknown payee and staff refused, stock in, sale, stock and money questions). Checked in the browser at phone size against a local server.
 - Guardian v2 (D45): setup by talking, add supplier (onchain, verified isPayee before recording), add item, optional free wording via model rewrite to a plain sentence (address check), chat as the Home screen. Tests: commands 8, understand 2, API 3 new (91 total). Not tested live: onchain setup from chat, free wording (no Anthropic key on the server).
+
+## 2026-12-06, pre-submission check
+- Live: https://gettendr.xyz/api/health -> ok, C1 0x103f…bf78, chain 42220, code celo_a31db52de193; the old sslip.io host 301s to it. /api/features -> invoicePhoto false, freeWording false (no Anthropic key on the server).
+- Telegram: getMe -> @tendragentbot; getWebhookInfo -> https://gettendr.xyz/api/telegram/webhook, 0 pending updates. No real alert run on a fresh account yet (needs a person's phone).
+- Browser at 375x812 on the live site, no signing: landing, owner wallet screen and bottom nav render; unknown pay link and receipt show "not found" with a Report a problem link. Only console errors are those two expected 404 lookups.
+- Live database snapshot (VACUUM INTO, read-only copy): 0 users, mandates, pay links, receipts, requests, events. No one has onboarded on the live app yet.
+- scripts/evidence.ts re-run with that snapshot: 21 txs, 16 with our code, 0 outside payers.
+- Tests: API 91, textile 10, chain 4, altana 2, contracts 30, all pass.
+- README: fixed stale test count and owner-key/passkey line, added the live-database and webhook facts.
+- Still open for submission: named users (MARIS TO FILL), independent users (0), Telegram alert run, phone/MiniPay run (V10), tester-guide screenshots, demo recording, AskBots issues.
