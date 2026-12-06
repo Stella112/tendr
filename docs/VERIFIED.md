@@ -237,3 +237,6 @@ Altana wallet for XP (registered on the Keystore): `0xeE74ba886b522bC62415476B9A
 - New, unregistered wallet, `quoteExecute` with feeToken CELO and with feeToken USD₮: both `insufficient_funds` "Not enough CELO for the registration: needs about 11.268182 CELO". The KeyStore registration is CELO only.
 - Registered team test wallet 0xeE74…ef9A: quote with CELO = 0.1429 CELO; with USD₮ = 0.006524 USD₮, nativeNeeded 0.
 - Mainnet: 0-value owner action with feeToken USD₮, tx `0x81cffd85b9a9f95cd6c254b6a498e4fdd948dcc60d946899a96cdabecd564c2a`: CONFIRMED, spent 0.003011 USD₮ and 0 CELO; verifyTx codes `altana`, `celo_a31db52de193`. Team wallet, not counted as user activity.
+
+### V22 Textile live levels for other currencies (2026-12-06, GET /v2/rfq/levels?chainId=42220, read only)
+USDT -> X on Celo, min sell 1 USDT for all; max sell right now: cNGN 25,669 USDT; wARS 17,051; IDRX 4,633; wBRL 10.14; wCOP 4.32; COPM, VGBP, VCHF, wMXN 0 (no liquidity). No Kenyan, Ghanaian, South African or CFA corridor on Textile (address book, V20).

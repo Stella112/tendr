@@ -193,3 +193,11 @@ section.chat .ask { position:sticky; bottom:76px; z-index:3; display:flex; gap:6
 section.chat .ask input { flex:1; min-width:0; border-radius:999px; padding:12px 16px; font-size:16px; }
 section.chat .ask button { width:46px; height:46px; margin:0; padding:0; flex:none; border-radius:50%; display:grid; place-items:center; }
 section.chat .ask svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+
+/* D52: five tabs; the chat box covers the gap down to the tab bar; smaller message buttons on Home */
+.bottomnav { grid-template-columns: repeat(5,1fr); }
+.bottomnav a { font-size:11px; white-space:nowrap; }
+section.chat .ask { box-shadow: 0 24px 0 0 var(--bg), 0 -10px 12px -8px var(--bg); }
+section.chat .row2 button { padding:8px 10px; font-size:14px; }
+section.chat .chip.more { justify-self:start; }
+.shell { padding-bottom: 104px; }

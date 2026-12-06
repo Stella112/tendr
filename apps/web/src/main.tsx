@@ -512,7 +512,7 @@ function useMode(): [Mode, (m: Mode) => void] {
   return [m, (x) => { localStorage.setItem("tendr.mode", x); setM(x); }];
 }
 const ago = (t: number) => { const s = Math.floor(Date.now() / 1000) - t; return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`; };
-const ICONS: Record<string, string> = {"mic": "<rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21\"/>", "send": "<path d=\"M4 12 20 4l-6 16-3-7z\"/>", "bell": "<path d=\"M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z\"/><path d=\"M10 20.5a2 2 0 0 0 4 0\"/>", "gear": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/>", "home": "<path d=\"M4 11 12 4l8 7v9h-5v-6H9v6H4z\"/>", "book": "<path d=\"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z\"/><path d=\"M5 17a3 3 0 0 1 3-3h11\"/>", "wallet": "<rect x=\"3.5\" y=\"6\" width=\"17\" height=\"13\" rx=\"2\"/><path d=\"M16 12.5h4.5\"/><path d=\"M6 6l9-3 1 3\"/>", "guardian": "<path d=\"M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z\"/><path d=\"m9 12 2 2 4-4\"/>"};
+const ICONS: Record<string, string> = {"mic": "<rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21\"/>", "send": "<path d=\"M4 12 20 4l-6 16-3-7z\"/>", "bell": "<path d=\"M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z\"/><path d=\"M10 20.5a2 2 0 0 0 4 0\"/>", "gear": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/>", "home": "<path d=\"M4 11 12 4l8 7v9h-5v-6H9v6H4z\"/>", "book": "<path d=\"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z\"/><path d=\"M5 17a3 3 0 0 1 3-3h11\"/>", "wallet": "<rect x=\"3.5\" y=\"6\" width=\"17\" height=\"13\" rx=\"2\"/><path d=\"M16 12.5h4.5\"/><path d=\"M6 6l9-3 1 3\"/>", "guardian": "<path d=\"M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z\"/><path d=\"m9 12 2 2 4-4\"/>", "upcoming": "<rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"2\"/><path d=\"M4 10h16M8.5 3v4M15.5 3v4\"/><path d=\"M12 13v3l2 1\"/>"};
 const Ico = ({ n }: { n: string }) => <svg viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[n] }} />;
 const EVBAD = new Set(["Blocked", "KeyRevoked", "StockCountDiffers", "PaymentMissed", "Failed"]);
 
@@ -531,7 +531,7 @@ function attention(d: any, mode: Mode) {
   const out: { ic: string; t: string; s: string; href?: string; kind?: "info" }[] = [];
   if (!d) return out;
   const o = d.o;
-  if (d.celo < 300000000000000000n) out.push({ ic: "⛽", t: "Add a little CELO", s: "Your wallet needs CELO for network fees.", href: "#/app/wallet" });
+  if (d.celo < 300000000000000000n) out.push({ ic: "⛽", t: "Add CELO", s: d.o.mandates.length || d.o.projects.length ? "Payments the agent makes pay a small fee in CELO (about 0.1–0.3 each)." : "Your first setup pays Altana's one-time fee in CELO (about 11 CELO, $0.55). After that a little USD₮ covers your own actions.", href: "#/app/wallet" });
   if (!o.telegramLinked) out.push({ ic: "💬", t: "Get alerts on Telegram", s: "Link @tendragentbot in 30 seconds.", href: "#/app/guardian", kind: "info" });
   if (mode === "shop") {
     const c = o.credits.filter((x: any) => x.state === "PendingApproval").length + o.refunds.filter((x: any) => x.state === "PendingApproval").length;
@@ -553,7 +553,7 @@ function Shell({ tab, children, mode, setMode, alerts }: { tab: string; children
       <div style={{ display: "flex", gap: 8 }}><a className="iconbtn" href="#/app/guardian" aria-label="Alerts"><Ico n="bell" />{!!alerts && <span className="dot" />}</a><a className="iconbtn" href="#/app/settings" aria-label="Settings"><Ico n="gear" /></a></div></div>
       <div className="modes">{MODES.map((m) => <button key={m.id} className={m.id === mode ? "on" : ""} onClick={() => setMode(m.id)}>{m.label}</button>)}</div></div>
     <main>{children}</main>
-    <nav className="bottomnav">{[["home", "Home", "#/app"], ["book", "Book", "#/app/book"], ["wallet", "Wallet", "#/app/wallet"], ["guardian", "Guardian", "#/app/guardian"]].map(([k, t, h]) =>
+    <nav className="bottomnav">{[["home", "Home", "#/app"], ["book", "Book", "#/app/book"], ["upcoming", "Coming up", "#/app/upcoming"], ["wallet", "Wallet", "#/app/wallet"], ["guardian", "Guardian", "#/app/guardian"]].map(([k, t, h]) =>
       <a key={k} href={h} className={tab === k ? "on" : ""}><Ico n={k} />{t}</a>)}</nav>
   </div>;
 }
@@ -615,7 +615,6 @@ const BOOK: Record<Mode, { ic: string; t: string; s: string; href: (w: string) =
 function BookTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerData> }) {
   const w = data.acct!.address; const o = data.d?.o;
   return <><h1>{MODES.find((m) => m.id === mode)!.label} book</h1>
-    <ComingUp wallet={w} />
     {BOOK[mode].map((b) => <a key={b.t} className="tile" href={b.href(w)}><span className="ic">{b.ic}</span><span className="grow"><b>{b.t}</b><span className="mut">{b.s}</span></span><span className="chev">›</span></a>)}
     {mode === "diaspora" && o?.projects.map((p: any) => <a key={p.id} className="tile" href={`#/project/${p.id}`}><span className="ic">📍</span><span className="grow"><b>{p.name}</b><span className="mut">Contractor {short(p.contractor)} · verifier {short(p.verifier)}</span></span><span className="chev">›</span></a>)}
     {o && <><div className="sec-h"><h2>Pay links</h2></div>{o.paylinks.length ? o.paylinks.map((l: any) => <div key={l.id} className="tile"><span className="ic">🔗</span><span className="grow"><b>{l.label}</b><code>{location.origin}/#/pay/{l.id}</code></span></div>) : <p className="mut">None yet.</p>}</>}
@@ -770,6 +769,7 @@ function GuardianChat({ o, wallet, mode, extra, onDone }: { o: any; wallet: stri
     rec.onerror = (e: any) => a.run(async () => { throw new Error(e.error === "not-allowed" ? "Microphone permission was refused. Type it instead." : `Could not hear that (${e.error}). Type it instead.`); });
     rec.onend = () => setListening(false); setListening(true); rec.start();
   };
+  const [allNudges, setAllNudges] = useState(false);
   const nudges: Said[] = [
     ...(g.d?.nudges ?? []).filter((n: any) => (n.mode === "all" || n.mode === mode) && !hidden.includes(n.id))
       .map((n: any) => ({ who: "guardian" as const, text: n.text, bad: n.tone === "bad", acts: n.actions, nid: n.id })),
@@ -781,7 +781,8 @@ function GuardianChat({ o, wallet, mode, extra, onDone }: { o: any; wallet: stri
       {x.nid && <button className="secondary" onClick={() => hide(x.nid!)}>Not now</button>}</div>}</div>;
   return <section className="chat">
     <div className="msg guardian">{hour()} {g.d?.greeting ?? ""} {nudges.length ? `${nudges.length === 1 ? "One thing needs" : `${nudges.length} things need`} your attention.` : "Nothing needs you right now."}</div>
-    {nudges.map((x, i) => <Msg key={x.nid ?? i} x={x} i={-1} />)}
+    {(allNudges ? nudges : nudges.slice(0, 2)).map((x, i) => <Msg key={x.nid ?? i} x={x} i={-1} />)}
+    {nudges.length > 2 && <button className="chip more" onClick={() => setAllNudges(!allNudges)}>{allNudges ? "Show fewer" : `Show ${nudges.length - 2} more`}</button>}
     {!log.length && <div className="chips">{EXAMPLES[mode](o).map((x) => <button key={x} className="chip" onClick={() => setText(x)}>{x}</button>)}</div>}
     {log.map((x, i) => <Msg key={i} x={x} i={i} />)}
     {a.busy && <div className="msg guardian mut">Working… a free-worded message can take up to a minute.</div>}
@@ -842,6 +843,7 @@ function App() {
     else if (!isTab) body = <><a className="back" href="#/app" onClick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>‹ Back</a>{ownerPage(p0, p1)}</>;
     else if (tab === "book") body = <BookTab mode={mode} data={data} />;
     else if (tab === "wallet") body = <WalletTab data={data} />;
+    else if (tab === "upcoming") body = <><h1>Coming up</h1><ComingUp wallet={data.acct!.address} /></>;
     else if (tab === "guardian") body = <GuardianTab data={data} />;
     else if (tab === "settings") body = <SettingsTab onRemoved={() => setHas(false)} />;
     else body = <HomeTab mode={mode} data={data} />;
