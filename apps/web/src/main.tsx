@@ -157,6 +157,28 @@ function Fund() {
     {s.res && <Ok>Converted. <Tx h={s.res} /></Ok>}<Err m={s.err} /></div>;
 }
 
+/** A link someone else must open: shown large, with Copy, Share (the phone's share sheet, else WhatsApp) and Open. */
+function LinkCard({ url, title, note, text }: { url: string; title?: string; note?: string; text?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { window.prompt("Copy this link", url); } };
+  const share = async () => {
+    const msg = text ? `${text} ${url}` : url;
+    if (navigator.share) { try { await navigator.share({ title: title ?? "tendr", text: text ?? "", url }); return; } catch { /* closed: fall back */ } }
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+  };
+  return <div className="linkcard">
+    {title && <b className="lc-title">{title}</b>}
+    <div className="lc-url">{url.replace(/^https?:\/\//, "")}</div>
+    <div className="lc-btns">
+      <button onClick={copy}>{copied ? "Copied ✓" : "Copy"}</button>
+      <button className="secondary" onClick={share}>Share</button>
+      <a className="secondary btnlike" href={url} target="_blank" rel="noopener">Open</a>
+    </div>
+    {note && <p className="mut" style={{ margin: "8px 0 0" }}>{note}</p>}
+  </div>;
+}
+const tokenSym = (t: string) => (/f6829d7393dae24509eb1e52ee8e572e2e271a4f/i.test(t) || t === "cNGN" ? "cNGN" : "USD₮");
+
 function NewPaylink() {
   const [f, setF] = useState({ label: "", amount: "", every: "day", token: "cNGN" }); const a = useAction<string>();
   return <div className="card"><h1>New pay link</h1>
@@ -166,7 +188,9 @@ function NewPaylink() {
     <Field label="Expected amount (optional)" value={f.amount} set={(v) => setF({ ...f, amount: v })} type="number" />
     <label>Expected every</label><select value={f.every} onChange={(e) => setF({ ...f, every: e.target.value })}><option value="">No schedule</option><option value="day">Day</option><option value="week">Week</option></select>
     <button disabled={a.busy} onClick={() => a.run(async () => (await api("/api/paylinks", await ownerSigned("create-paylink", { label: f.label, token: f.token, expectedAmount: f.amount ? parse6(f.amount).toString() : undefined, every: f.every || undefined }))).id)}>Create link</button>
-    {a.res && <Ok>Share this link: <code>{location.origin}/#/pay/{a.res}</code></Ok>}<Err m={a.err} /></div>;
+    {a.res && <><Ok>Link created. Send it to whoever pays you. They pay your wallet directly from MiniPay or any wallet.</Ok>
+      <LinkCard url={`${location.origin}/#/pay/${a.res}`} title={f.label || "Pay link"} text={`Pay ${f.label || "me"} with tendr:`}
+        note="You can find this link again any time: Book tab → Pay links." /></>}<Err m={a.err} /></div>;
 }
 
 function MandateView({ id }: { id: string }) {
@@ -182,7 +206,8 @@ function MandateView({ id }: { id: string }) {
     <div className="row"><span>Invoice required</span><span>{d.require_invoice ? "Yes" : "No"}</span></div>
     <div className="row"><span>Open until</span><span>{new Date(d.expiry * 1000).toLocaleDateString()}</span></div>
     <h2>Approved payees</h2>{d.payees.map((p: any) => <div className="row" key={p.address}><span>{p.label}</span><code>{short(p.address)}</code></div>)}
-    <p className="mut">Operator link: <code>{location.origin}/#/op/{d.id}</code></p></>}<Err m={err} /></div>;
+    <h2>Operator link</h2>
+    <LinkCard url={`${location.origin}/#/op/${d.id}`} title="For your staff or operator" text={`${d.label}: request payments here:`} note="Send this to the operator. They open it with their own wallet to ask for payments to the approved payees." /></>}<Err m={err} /></div>;
 }
 
 function ProjectView({ id }: { id: string }) {
@@ -621,7 +646,10 @@ function BookTab({ mode, data }: { mode: Mode; data: ReturnType<typeof useOwnerD
   return <><h1>{MODES.find((m) => m.id === mode)!.label} book</h1>
     {BOOK[mode].map((b) => <a key={b.t} className="tile" href={b.href(w)}><span className="ic">{b.ic}</span><span className="grow"><b>{b.t}</b><span className="mut">{b.s}</span></span><span className="chev">›</span></a>)}
     {mode === "diaspora" && o?.projects.map((p: any) => <a key={p.id} className="tile" href={`#/project/${p.id}`}><span className="ic">📍</span><span className="grow"><b>{p.name}</b><span className="mut">Contractor {short(p.contractor)} · verifier {short(p.verifier)}</span></span><span className="chev">›</span></a>)}
-    {o && <><div className="sec-h"><h2>Pay links</h2></div>{o.paylinks.length ? o.paylinks.map((l: any) => <div key={l.id} className="tile"><span className="ic">🔗</span><span className="grow"><b>{l.label}</b><code>{location.origin}/#/pay/{l.id}</code></span></div>) : <p className="mut">None yet.</p>}</>}
+    {o && <><div className="sec-h" id="paylinks"><h2>Pay links</h2><a href="#/new/paylink">+ New</a></div>
+      {o.paylinks.length ? o.paylinks.map((l: any) => <LinkCard key={l.id} url={`${location.origin}/#/pay/${l.id}`} title={`🔗 ${l.label}`} text={`Pay ${l.label} with tendr:`}
+        note={l.expected_amount ? `Expects ${fmt(l.expected_amount)} ${tokenSym(l.token)}${l.every ? ` every ${l.every}` : ""}${l.next_due ? `. Next due ${new Date(l.next_due * 1000).toLocaleString()}` : ""}.` : `Any amount, in ${tokenSym(l.token)}.`} />)
+        : <p className="mut">None yet. <a href="#/new/paylink">Create one</a>.</p>}</>}
   </>;
 }
 
