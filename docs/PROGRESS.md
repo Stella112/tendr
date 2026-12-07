@@ -58,3 +58,4 @@
 - 7 Dec ~00:10 GMT: D59 pay page shows the payer's balances and blocks a payment the wallet can't cover.
 - 7 Dec ~00:15 GMT: staff page links (stock, credit sales) shown with Copy / Share / Open (D57 follow-up).
 - 7 Dec ~00:30 GMT: D60 staff stock link fixed (was owner-only) and explained; staff check. Tests: API 163.
+- 7 Dec ~01:15 GMT: first outside owner on the live app (0x3987…68a1, funded from 0xFbfB…8dDd, a wallet active since 2023 with no link to team wallets): diaspora project created 0xb8570cf4…, agent key 0x583e1273…, hold/resume, contractor claim, verifier confirm, Textile top-up 1.00 USD₮ -> 1,463.26 cNGN 0x7f312e39… and stage 1 release 100 cNGN to their contractor 0x6325340a…, both tagged altana + ours. EVIDENCE regenerated from the live DB: 23 of 38 tagged as read (2 older rows hit RPC 'not found' this run and kept their earlier result). Independence to be confirmed by Maris.
