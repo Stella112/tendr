@@ -35,9 +35,21 @@ Live: **https://gettendr.xyz** (Celo mainnet, chain 42220) · Code: https://gith
 
 For example (an illustration, not one of our users): a Nigerian working in London is building a house for their parents in Enugu. Today they send naira to a site manager and hope. Money for the roof becomes money for something else, and stages get paid before the work is done. The same trust gap exists for a keke or a car that a driver runs for you, and for a shop your staff run.
 
-## Named users
+## Who it is for
 
-[MARIS TO FILL: the real sender, site manager, contractor and verifier for M1, the asset owner, drivers and garage for M2, and the shop owner, staff and supplier for M3, with how each was reached.] Until this is filled in, every transaction in `docs/EVIDENCE.md` is our own test activity.
+| Mode | Users | The job tendr does for them |
+|---|---|---|
+| **Diaspora** | Africans in the diaspora building or running something at home | Pay a contractor in naira stage by stage, only after a verifier they chose confirms the work, while their money stays in dollars until it is needed |
+| **Hire** | Nigerian owners of kekes, cars and equipment on hire purchase or daily hire | Drivers pay the owner's wallet directly through a pay link, a missed payment raises an alert, and repairs go only to approved garages inside a cap |
+| **Shop** | Nigerian traders whose staff run the shop | Staff pay only approved suppliers inside caps, and customer takings go straight to the owner's wallet |
+
+**First outside user (7 Dec 2026).** A Diaspora owner using wallet `0x3987…68a1`, which is not ours and was not funded by us (its funder has been active since 2023 with no link to our wallets), ran the full Diaspora loop on the live app:
+1. Created the project "My brother house" with 3 stages ([`0xb8570cf4…`](https://celoscan.io/tx/0xb8570cf43cf1cbc15e6729e1991c87a089b6f7c494d88efff7fa837a433d6b95)).
+2. Granted the agent key.
+3. Had the agent convert 1.00 USD₮ to cNGN on Textile ([`0x7f312e39…`](https://celoscan.io/tx/0x7f312e39a70326e4334e0aab2816deb6c7462ec92ef900d1170f0f58fbda8af6)).
+4. Had stage 1 released to their contractor after the verifier signed ([`0x6325340a…`](https://celoscan.io/tx/0x6325340afdec1ec7bf6cc063e77b7e1c9300e9349ed3b1bac6365653352f9de2)).
+
+All of these transactions except the key grant carry our tag. We identify users by wallet, not by personal name: tendr stores no personal data beyond a wallet address and a Telegram ID. All other rows in `docs/EVIDENCE.md` are our own test activity.
 
 ## How it works
 

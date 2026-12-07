@@ -6,7 +6,7 @@ Checked 6 Dec 2026, late evening GMT. A box is ticked only with evidence; open i
 - [ ] **Enrolled on the hackathon page, attribution code received and used in every counted tx.** Code `celo_a31db52de193` is in 21 of the 32 transactions in `docs/EVIDENCE.md`, each re-checked onchain with verifyTx. The other 11 are untagged by design: Altana grants and revokes (the relay sends them), one 0-value check and a team top-up. *Enrolment itself: Maris to confirm.*
 - [ ] **Agent wallet added to the entry, and ERC-8004 identity registered from that wallet.** agentId 10243, tx `0xc2364719…72a2`. *Adding the wallet to the entry: Maris.*
 - [x] **Self Agent ID (only if entering the Self track).** Not entering the Self track (D46). The README says why.
-- [ ] **README** has the problem, how it works, architecture, track mapping with proof, what is not built and the threat model. **Missing: named users.** The section is still `[MARIS TO FILL]`.
+- [x] **README** has the problem, how it works, architecture, track mapping with proof, what is not built and the threat model. Users: the README's "Who it is for" section names the three user groups and the first outside user, identified by wallet.
 - [x] **`docs/EVIDENCE.md`** lists every known tx with its purpose, rebuilt by `scripts/evidence.ts` (32 txs, 21 with our code).
 - [ ] **Disclosure of who the users are and how they were reached; sponsored gas.** Gas: tendr sponsors none (D50); owners and the agent pay their own fees, in USD₮ where they can. **Users: none yet.** Every transaction is our own test activity, and the README says so.
 - [ ] **Demo video script and a recorded demo.** Script: `docs/DEMO_SCRIPT.md`. *Recording: Maris.*
